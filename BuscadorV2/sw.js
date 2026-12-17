@@ -1,5 +1,5 @@
 /* Service Worker do Buscador V2 — permite instalar como App (PWA) e consultar agências offline. */
-const CACHE_NAME = 'buscador-v2-cache-v14';
+const CACHE_NAME = 'buscador-v2-cache-v15';
 
 const APP_SHELL = [
   './',
@@ -8,12 +8,14 @@ const APP_SHELL = [
   './css/estilo.css',
   './css/eventos.css',
   './css/pausas.css',
+  './css/notas.css',
   './css/tema-claro.css',
   './js/data-core.js',
   './js/horarios.js',
   './js/app.js',
   './js/eventos.js',
   './js/pausas.js',
+  './js/notas.js',
   './js/tela-ativa.js',
   './js/pwa.js',
   './img/icon-192.png',

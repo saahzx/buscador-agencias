@@ -74,6 +74,7 @@
   <link rel="stylesheet" href="css/estilo.css">
   <link rel="stylesheet" href="css/eventos.css">
   <link rel="stylesheet" href="css/pausas.css">
+  <link rel="stylesheet" href="css/notas.css">
   <link rel="stylesheet" href="css/tema-claro.css">
 </head>
 <body>
@@ -103,6 +104,11 @@
           <i class="bi bi-alarm-fill" aria-hidden="true"></i>
           <span id="toolbarClockTime" class="clock-live-time">--:--:--</span>
           <span id="toolbarNextPause" class="clock-next-hint">Pausas</span>
+        </button>
+        <button type="button" id="notesToggleButton" class="tool-btn notes-toolbar-btn" aria-expanded="false" aria-controls="notesWidget" title="Abrir mini bloco de notas flutuante">
+          <i class="bi bi-journal-text" aria-hidden="true"></i>
+          <span>Notas</span>
+          <span id="notesCountBadge" class="notes-count-badge d-none">0</span>
         </button>
         <button type="button" id="pwaInstallButton" class="tool-btn pwa-install-btn d-none" title="Instalar o Buscador como aplicativo no PC ou celular">
           <i class="bi bi-download" aria-hidden="true"></i>
@@ -244,6 +250,124 @@
   <button type="button" id="backToTop" class="back-to-top" aria-label="Voltar ao topo" title="Voltar ao topo">
     <i class="bi bi-arrow-up" aria-hidden="true"></i>
   </button>
+
+  <!-- Mini bloco de notas flutuante e arrastável (salvo localmente no navegador) -->
+  <aside id="notesWidget" class="notes-widget" role="region" aria-label="Mini bloco de notas" aria-hidden="true">
+    <div id="notesPipClockBar" class="notes-pip-clock-bar d-none" aria-live="off">
+      <div class="notes-pip-clock-line"></div>
+      <div class="notes-pip-clock-content">
+        <div class="notes-pip-clock-left">
+          <span class="notes-pip-wake-dot" aria-hidden="true"></span>
+          <span id="notesPipClockTime" class="notes-pip-clock-time">--:--:--</span>
+          <span id="notesPipClockDate" class="notes-pip-clock-date">--/--</span>
+        </div>
+        <span id="notesPipClockHint" class="notes-pip-clock-pill">Tela ativa</span>
+      </div>
+    </div>
+
+    <div id="notesHead" class="notes-head" title="Arraste para mover • Duplo clique para minimizar">
+      <div class="notes-head-title">
+        <i class="bi bi-grip-vertical notes-drag-dots" aria-hidden="true"></i>
+        <i class="bi bi-journal-text" aria-hidden="true"></i>
+        <span id="notesHeadLabel" class="notes-head-label">Notas rápidas</span>
+      </div>
+      <div class="notes-head-actions">
+        <button type="button" id="notesQuickCopyBtn" class="notes-icon-btn notes-quick-copy" title="Copiar nota ativa" aria-label="Copiar nota ativa">
+          <i class="bi bi-clipboard" aria-hidden="true"></i>
+        </button>
+        <button type="button" id="notesPipBtn" class="notes-icon-btn notes-pip-btn" title="Destacar janela externa (sempre no topo sobre outros apps)" aria-label="Destacar janela externa">
+          <i class="bi bi-pip" aria-hidden="true"></i>
+        </button>
+        <button type="button" id="notesMinBtn" class="notes-icon-btn" title="Minimizar para pílula" aria-label="Minimizar para pílula">
+          <i class="bi bi-dash-lg" aria-hidden="true"></i>
+        </button>
+        <button type="button" id="notesCloseBtn" class="notes-icon-btn" title="Fechar bloco de notas" aria-label="Fechar bloco de notas">
+          <i class="bi bi-x-lg" aria-hidden="true"></i>
+        </button>
+      </div>
+    </div>
+
+    <div class="notes-tabs" role="tablist" aria-label="Seções do bloco de notas">
+      <button type="button" id="notesTabDraft" class="notes-tab-btn active" role="tab" aria-selected="true" aria-controls="notesPaneDraft">
+        <i class="bi bi-pencil-square" aria-hidden="true"></i> Rascunho
+      </button>
+      <button type="button" id="notesTabSaved" class="notes-tab-btn" role="tab" aria-selected="false" aria-controls="notesPaneSaved">
+        <i class="bi bi-bookmarks-fill" aria-hidden="true"></i> Salvos
+        <span id="notesTabSavedCount" class="notes-tab-count">0</span>
+      </button>
+      <button type="button" id="notesWakeBtn" class="notes-tab-wake-btn" title="Ligar/desligar Relógio + Tela ativa nesta janela" aria-label="Relógio e Tela ativa" aria-pressed="false">
+        <i class="bi bi-display" aria-hidden="true"></i>
+      </button>
+    </div>
+
+    <div class="notes-body">
+      <section id="notesPaneDraft" class="notes-pane" role="tabpanel" aria-labelledby="notesTabDraft">
+        <textarea
+          id="notesDraftTextarea"
+          class="notes-textarea"
+          placeholder="Anote protocolos, UC, nome do cliente ou qualquer texto rápido... Tudo salva automaticamente."
+          aria-label="Rascunho livre"
+        ></textarea>
+
+        <div class="notes-draft-meta">
+          <span id="notesDraftChars">0 caracteres</span>
+        </div>
+
+        <div class="notes-draft-actions">
+          <button type="button" id="notesDraftCopyBtn" class="notes-btn notes-btn-primary">
+            <i class="bi bi-clipboard" aria-hidden="true"></i> Copiar
+          </button>
+          <button type="button" id="notesDraftPromoteBtn" class="notes-btn">
+            <i class="bi bi-bookmark-plus" aria-hidden="true"></i> Salvar nos Textos
+          </button>
+          <button type="button" id="notesDraftClearBtn" class="notes-btn notes-btn-danger">
+            <i class="bi bi-eraser" aria-hidden="true"></i> Limpar
+          </button>
+        </div>
+      </section>
+
+      <section id="notesPaneSaved" class="notes-pane d-none" role="tabpanel" aria-labelledby="notesTabSaved">
+        <div class="notes-saved-toolbar">
+          <div class="notes-search-wrap">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <input type="search" id="notesSavedSearch" class="notes-input notes-search-input" placeholder="Buscar por título..." aria-label="Buscar pelo título da nota">
+          </div>
+          <button type="button" id="notesNewBtn" class="notes-btn notes-btn-primary" style="flex-shrink:0;">
+            <i class="bi bi-plus-lg" aria-hidden="true"></i> Novo
+          </button>
+        </div>
+
+        <div id="notesEditorCard" class="notes-editor-card d-none">
+          <input type="text" id="notesEditorTitle" class="notes-input" maxlength="80" placeholder="Título (ex.: Saudação, Protocolo, Endereço...)" aria-label="Título do texto">
+          <textarea id="notesEditorBody" class="notes-textarea" placeholder="Digite ou cole o texto que deseja guardar..." aria-label="Conteúdo do texto"></textarea>
+          <div class="notes-editor-actions">
+            <button type="button" id="notesEditorCancelBtn" class="notes-btn">Cancelar</button>
+            <button type="button" id="notesEditorSaveBtn" class="notes-btn notes-btn-primary">
+              <i class="bi bi-check2" aria-hidden="true"></i> Salvar texto
+            </button>
+          </div>
+        </div>
+
+        <div id="notesSavedList" class="notes-list"></div>
+      </section>
+    </div>
+
+    <div class="notes-foot">
+      <span class="notes-save-status">
+        <i class="bi bi-check-circle-fill" aria-hidden="true"></i>
+        <span id="notesSaveStatusText">Salvo neste navegador</span>
+      </span>
+      <div class="notes-foot-actions">
+        <button type="button" id="notesExportBtn" class="notes-foot-link" title="Baixar backup das suas notas (.txt)">
+          <i class="bi bi-download" aria-hidden="true"></i> Backup (.txt)
+        </button>
+        <button type="button" id="notesImportBtn" class="notes-foot-link" title="Importar backup de notas (.txt)">
+          <i class="bi bi-upload" aria-hidden="true"></i> Importar
+        </button>
+        <input type="file" id="notesImportInput" accept=".txt,text/plain,.json" hidden>
+      </div>
+    </div>
+  </aside>
 
   <!-- Livro 3D festivo programado (24/25 de Dezembro e 31 Dez / 01-02 Jan) -->
   <div id="holidayBackdrop" class="holiday-backdrop" role="dialog" aria-modal="true" aria-labelledby="holidayKicker" aria-hidden="true">
@@ -8993,6 +9117,7 @@ Segunda a Sexta das 8h00 às 17h00 e aos sábados das 8h00 às 12h00
   <script src="js/app.js"></script>
   <script src="js/eventos.js"></script>
   <script src="js/pausas.js"></script>
+  <script src="js/notas.js"></script>
   <script src="js/tela-ativa.js"></script>
   <script src="js/pwa.js"></script>
 </body>

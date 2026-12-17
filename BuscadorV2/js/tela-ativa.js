@@ -14,6 +14,8 @@
   if (!button) return;
 
   let active = false;
+  let hostedInExternalPip = false;
+  let handoffInProgress = false;
   let wakeLockSentinel = null;
   let pipWindow = null;
   let pipVideo = null;
@@ -36,6 +38,12 @@
     button.title = active
       ? 'Tela ativa + Relógio flutuante LIGADO (clique para fechar)'
       : 'Manter tela ativa com relógio flutuante (funciona mesmo em outra guia)';
+
+    const notesWakeBtn = document.getElementById('notesWakeBtn') || pipWindow?.document?.getElementById('notesWakeBtn');
+    if (notesWakeBtn) {
+      notesWakeBtn.classList.toggle('is-active', active);
+      notesWakeBtn.setAttribute('aria-pressed', String(active));
+    }
   }
 
   function getClockSnapshot() {
@@ -86,7 +94,11 @@
       .top{width:100%;display:flex;justify-content:space-between;align-items:center;font-size:10px;font-weight:700}
       .status{display:inline-flex;align-items:center;gap:5px;color:#86efac;letter-spacing:.04em}
       .dot{width:6px;height:6px;border-radius:99px;background:#4ade80;box-shadow:0 0 6px #4ade80}
+      .date-group{display:inline-flex;align-items:center;gap:6px}
       .date{color:#94a3b8}
+      .notes-mini-open{border:1px solid rgba(148,163,184,.28);background:rgba(30,41,59,.85);color:#bae6fd;
+        border-radius:5px;padding:1px 5px;font-size:9.5px;font-weight:700;cursor:pointer;line-height:1.3}
+      .notes-mini-open:hover{background:rgba(56,189,248,.22);border-color:rgba(125,211,252,.55);color:#fff}
       .clock{font-family:Consolas,"Cascadia Code",monospace;font-size:28px;font-weight:800;line-height:1;letter-spacing:.03em;color:#f8fafc}
       body.timer .clock{color:#fef08a}
       .pill{width:100%;text-align:center;font-size:10.5px;font-weight:700;color:#bae6fd;
@@ -100,7 +112,10 @@
       <div class="wrap">
         <div class="top">
           <span class="status"><span class="dot"></span>TELA ATIVA</span>
-          <span class="date" id="pDate">--/--</span>
+          <span class="date-group">
+            <span class="date" id="pDate">--/--</span>
+            <button type="button" class="notes-mini-open" id="pOpenNotes" title="Abrir Notas junto com o Relógio">Notas</button>
+          </span>
         </div>
         <div class="clock" id="pClock">--:--:--</div>
         <div class="pill" id="pHint">Sem pausas ativas</div>
@@ -110,6 +125,10 @@
     const pDate = win.document.getElementById('pDate');
     const pClock = win.document.getElementById('pClock');
     const pHint = win.document.getElementById('pHint');
+    const pOpenNotes = win.document.getElementById('pOpenNotes');
+    pOpenNotes?.addEventListener('click', () => {
+      window.BuscadorNotas?.openInPiP?.();
+    });
 
     const updateDocClock = () => {
       const snap = getClockSnapshot();
@@ -123,24 +142,10 @@
 
     // Pede Wake Lock diretamente na janela PiP (que fica sempre visível acima das outras guias)
     await acquireNativeWakeLock(win);
-
-    // Pequeno vídeo mudo em loop dentro da janela PiP como garantia extra contra suspensão da tela
-    try {
-      const c = win.document.createElement('canvas');
-      c.width = 16; c.height = 16;
-      const cx = c.getContext('2d');
-      cx.fillStyle = '#020617'; cx.fillRect(0, 0, 16, 16);
-      const v = win.document.createElement('video');
-      v.muted = true; v.playsInline = true; v.autoplay = true;
-      v.style.cssText = 'position:fixed;width:2px;height:2px;opacity:0.001;pointer-events:none;';
-      v.srcObject = c.captureStream(1);
-      win.document.body.append(v);
-      pipVideo = v;
-      await v.play();
-    } catch {}
+    await mountSilentKeepAliveVideo(win);
 
     win.addEventListener('pagehide', async () => {
-      if (!active) return;
+      if (handoffInProgress || !active || hostedInExternalPip) return;
       active = false;
       await cleanupAll(false);
       updateUI();
@@ -148,6 +153,88 @@
     }, { once: true });
 
     return true;
+  }
+
+  async function mountSilentKeepAliveVideo(targetWin) {
+    if (!targetWin || targetWin.closed) return;
+    try {
+      const c = targetWin.document.createElement('canvas');
+      c.width = 16; c.height = 16;
+      const cx = c.getContext('2d');
+      cx.fillStyle = '#020617'; cx.fillRect(0, 0, 16, 16);
+      const v = targetWin.document.createElement('video');
+      v.muted = true; v.playsInline = true; v.autoplay = true;
+      v.style.cssText = 'position:fixed;width:2px;height:2px;bottom:0;left:0;opacity:0.001;pointer-events:none;';
+      v.srcObject = c.captureStream(1);
+      targetWin.document.body.append(v);
+      pipVideo = v;
+      await v.play();
+    } catch {}
+  }
+
+  function prepareHandoffSync() {
+    if (!active) return;
+    handoffInProgress = true;
+    hostedInExternalPip = false;
+    if (drawTimer) {
+      clearInterval(drawTimer);
+      drawTimer = null;
+    }
+  }
+
+  async function attachToExternalPip(hostWin) {
+    if (!hostWin || hostWin.closed) {
+      handoffInProgress = false;
+      return false;
+    }
+    await cleanupAll(false);
+    handoffInProgress = false;
+    hostedInExternalPip = true;
+    pipWindow = hostWin;
+    active = true;
+
+    const pushClock = () => {
+      if (!hostedInExternalPip || !pipWindow || pipWindow.closed) return;
+      window.BuscadorNotas?.setClockBarState?.(true, getClockSnapshot());
+    };
+    pushClock();
+    drawTimer = setInterval(pushClock, 1000);
+
+    await acquireNativeWakeLock(hostWin);
+    await mountSilentKeepAliveVideo(hostWin);
+    updateUI();
+    return true;
+  }
+
+  async function onExternalPipClosed(reopenStandalone = false) {
+    if (!hostedInExternalPip) return;
+    hostedInExternalPip = false;
+    pipWindow = null;
+
+    if (drawTimer) {
+      clearInterval(drawTimer);
+      drawTimer = null;
+    }
+    window.BuscadorNotas?.setClockBarState?.(false);
+
+    if (reopenStandalone && active) {
+      let opened = false;
+      try {
+        opened = await startDocumentPip();
+      } catch {
+        await cleanupAll(true);
+      }
+      if (!opened) {
+        try { opened = await startVideoPip(); } catch {}
+      }
+      updateUI();
+      return;
+    }
+
+    await cleanupAll(false);
+    active = false;
+    updateUI();
+    showToast('🖥️ Janela flutuante fechada — modo tela ativa desativado.');
   }
 
   // --- Modo 2: Video Picture-in-Picture compacto (280x160 — funciona até em file:///) ---
@@ -326,11 +413,25 @@
   }
 
   async function toggleWakeLock() {
+    const notesPip = window.BuscadorNotas?.getPipWindow?.();
+
     if (active) {
+      const wasHosted = hostedInExternalPip;
       active = false;
-      await cleanupAll(true);
+      hostedInExternalPip = false;
+      await cleanupAll(!wasHosted);
+      if (wasHosted) {
+        window.BuscadorNotas?.setClockBarState?.(false);
+      }
       updateUI();
       showToast('🖥️ Modo tela ativa desativado.');
+      return;
+    }
+
+    // Se as Notas já estiverem em Picture-in-Picture, acopla o Relógio + Tela Ativa na mesma janela!
+    if (notesPip && !notesPip.closed) {
+      await attachToExternalPip(notesPip);
+      showToast('🖥️ Relógio + Tela ativa ligados junto com as Notas!');
       return;
     }
 
@@ -365,6 +466,14 @@
       console.error(err);
     }
   }
+
+  window.BuscadorTelaAtiva = {
+    isActive: () => active,
+    toggle: toggleWakeLock,
+    prepareHandoffSync,
+    attachToExternalPip,
+    onExternalPipClosed
+  };
 
   document.addEventListener('visibilitychange', () => {
     if (active && document.visibilityState === 'visible' && !wakeLockSentinel) {
