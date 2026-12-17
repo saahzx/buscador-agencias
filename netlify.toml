@@ -1,7 +1,7 @@
 [build]
-  publish = "BuscadorV2"
-  # Economiza creditos: so faz deploy no Netlify se algo dentro de BuscadorV2 mudar
-  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- BuscadorV2/"
+  publish = "BuscadorClean"
+  # Economiza creditos: so faz deploy no dominio principal se algo dentro de BuscadorClean mudar
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- BuscadorClean/"
 
 [[headers]]
   for = "/*"

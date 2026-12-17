@@ -1,0 +1,773 @@
+/* =========================================================
+   BUSCADOR V2 — MODO CLARO REFINADO
+   Contraste alto, superfícies suaves sem ofuscar e suporte
+   completo a cartões, pausas, modais, eventos e cor própria.
+   ========================================================= */
+
+html.light-mode {
+  color-scheme: light;
+  background: #edf2f7;
+  scrollbar-color: rgba(100, 116, 139, .38) #e2e8f0;
+}
+
+html.light-mode ::-webkit-scrollbar-track {
+  background: #e2e8f0;
+}
+
+html.light-mode ::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 139, .42);
+  border-color: #e2e8f0;
+}
+
+html.light-mode ::-webkit-scrollbar-thumb:hover {
+  background: rgba(2, 132, 199, .58);
+}
+
+html.light-mode body {
+  --bg: #edf2f7;
+  --surface: rgba(255, 255, 255, .92);
+  --surface-solid: #ffffff;
+  --surface-2: #f8fafc;
+  --surface-hover: #ffffff;
+  --text: #1e293b;
+  --text-strong: #0f172a;
+  --muted: #475569;
+  --muted-soft: #64748b;
+  --primary: #0369a1;
+  --primary-strong: #0284c7;
+  --border: rgba(15, 23, 42, .11);
+  --border-strong: rgba(2, 132, 199, .42);
+  --shadow: 0 10px 28px rgba(15, 23, 42, .07);
+  --shadow-hover: 0 16px 36px rgba(15, 23, 42, .12);
+
+  color: var(--text);
+  background:
+    radial-gradient(circle at 10% 0%, rgba(14, 165, 233, .10), transparent 34%),
+    radial-gradient(circle at 90% 8%, rgba(59, 130, 246, .07), transparent 34%),
+    linear-gradient(180deg, #f8fafc 0%, #e9f0f7 100%);
+  background-attachment: fixed;
+}
+
+/* Cabeçalho e créditos */
+html.light-mode .hero h1 {
+  background: linear-gradient(135deg, #0f172a 15%, #0369a1 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+html.light-mode .creator-card {
+  background: rgba(255, 255, 255, .94);
+}
+
+html.light-mode .creator-card .title {
+  color: #0369a1;
+}
+
+html.light-mode .creator-card .samuel { color: #7e22ce; }
+html.light-mode .creator-card .victor { color: #15803d; }
+html.light-mode .creator-card .support {
+  color: #64748b;
+  border-top-color: rgba(15, 23, 42, .08);
+}
+
+/* Barra superior unificada */
+html.light-mode .toolbar,
+html.light-mode .search-panel,
+html.light-mode .empty-state {
+  background: rgba(255, 255, 255, .92);
+  border-color: rgba(15, 23, 42, .10);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, .06);
+}
+
+html.light-mode .tool-btn,
+html.light-mode .tool-icon-btn {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, .13);
+  color: #1e293b;
+}
+
+html.light-mode .tool-btn:hover,
+html.light-mode .tool-icon-btn:hover,
+html.light-mode .tool-btn:focus-visible,
+html.light-mode .tool-icon-btn:focus-visible {
+  background: #eff6ff;
+  border-color: rgba(2, 132, 199, .38);
+  color: #0f172a;
+}
+
+html.light-mode .tool-btn-accent {
+  background: rgba(2, 132, 199, .09);
+  border-color: rgba(2, 132, 199, .28);
+  color: #0c4a6e;
+}
+
+html.light-mode .tool-btn-accent i {
+  color: #0284c7;
+}
+
+html.light-mode .tool-icon-warn i {
+  color: #d97706;
+}
+
+html.light-mode .clock-live-time {
+  color: #0f172a;
+}
+
+html.light-mode .clock-next-hint {
+  color: #475569;
+  border-left-color: rgba(15, 23, 42, .14);
+}
+
+html.light-mode .clock-pause-btn.timer-active {
+  background: rgba(245, 158, 11, .16);
+  border-color: rgba(217, 119, 6, .45);
+  color: #92400e;
+}
+
+html.light-mode .clock-pause-btn.timer-active .clock-live-time,
+html.light-mode .clock-pause-btn.timer-active .clock-next-hint,
+html.light-mode .clock-pause-btn.timer-active i {
+  color: #92400e;
+}
+
+html.light-mode .wake-lock-btn.is-active {
+  background: rgba(22, 163, 74, .12) !important;
+  border-color: rgba(22, 163, 74, .46) !important;
+  box-shadow: 0 0 12px rgba(22, 163, 74, .14);
+}
+
+html.light-mode .wake-lock-btn.is-active .wake-dot {
+  background: #16a34a;
+  box-shadow: 0 0 6px rgba(22, 163, 74, .65);
+}
+
+/* Popover de Aparência */
+html.light-mode .appearance-popover {
+  background: rgba(255, 255, 255, .98);
+  border-color: rgba(15, 23, 42, .14);
+  box-shadow: 0 18px 44px rgba(15, 23, 42, .18);
+}
+
+html.light-mode .appearance-head {
+  color: #0f172a;
+}
+
+html.light-mode .appearance-close {
+  background: #f1f5f9;
+  border-color: rgba(15, 23, 42, .12);
+  color: #475569;
+}
+
+html.light-mode .appearance-close:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+html.light-mode .appearance-mode-toggle {
+  background: #f1f5f9;
+  border-color: rgba(15, 23, 42, .10);
+}
+
+html.light-mode .mode-pill-btn {
+  color: #475569;
+}
+
+html.light-mode .mode-pill-btn.active {
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, .10);
+}
+
+html.light-mode .appearance-event-box {
+  background: rgba(245, 158, 11, .11);
+  border-color: rgba(217, 119, 6, .30);
+}
+
+html.light-mode .appearance-event-notice {
+  color: #92400e;
+}
+
+html.light-mode .appearance-event-box.is-off {
+  background: rgba(2, 132, 199, .09);
+  border-color: rgba(2, 132, 199, .26);
+}
+
+html.light-mode .appearance-event-box.is-off .appearance-event-notice {
+  color: #075985;
+}
+
+html.light-mode .appearance-event-switch {
+  color: #0f172a;
+}
+
+html.light-mode .appearance-swatch.active {
+  border-color: #0f172a;
+  box-shadow: 0 0 0 2px rgba(15, 23, 42, .18);
+}
+
+html.light-mode .appearance-action-btn {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, .14);
+  color: #1e293b;
+}
+
+html.light-mode .appearance-action-btn:hover {
+  background: #eff6ff;
+  border-color: #0284c7;
+  color: #0369a1;
+}
+
+html.light-mode .color-preview-dot {
+  border-color: rgba(15, 23, 42, .35);
+}
+
+/* Barra de busca e filtros */
+html.light-mode .form-control,
+html.light-mode .form-select {
+  background-color: #f8fafc;
+  border-color: rgba(15, 23, 42, .16);
+  color: #0f172a;
+}
+
+html.light-mode .form-control::placeholder {
+  color: #64748b;
+}
+
+html.light-mode .form-control:focus,
+html.light-mode .form-select:focus {
+  background-color: #ffffff;
+  border-color: #0284c7;
+  color: #0f172a;
+  box-shadow: 0 0 0 .22rem rgba(2, 132, 199, .14);
+}
+
+html.light-mode .shortcut-hint {
+  background: #e2e8f0;
+  border-color: rgba(15, 23, 42, .15);
+  color: #475569;
+}
+
+html.light-mode #clearButton {
+  background: #f8fafc;
+  color: #334155;
+  border-color: rgba(15, 23, 42, .18);
+}
+
+html.light-mode #clearButton:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+  border-color: rgba(15, 23, 42, .28);
+}
+
+html.light-mode .filter-chip {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, .13);
+  color: #334155;
+}
+
+html.light-mode .filter-chip:hover {
+  background: #f1f5f9;
+  border-color: rgba(2, 132, 199, .36);
+  color: #0f172a;
+}
+
+html.light-mode .filter-chip .chip-count {
+  background: rgba(15, 23, 42, .08);
+  color: #475569;
+}
+
+html.light-mode .filter-chip.active {
+  background: rgba(2, 132, 199, .12);
+  border-color: rgba(2, 132, 199, .45);
+  color: #0c4a6e;
+}
+
+html.light-mode .filter-chip.active .chip-count {
+  background: rgba(2, 132, 199, .16);
+  color: #0c4a6e;
+}
+
+html.light-mode .filter-chip[data-company="RGE"].active { background: rgba(225, 29, 72, .11); border-color: rgba(225, 29, 72, .40); color: #9f1239; }
+html.light-mode .filter-chip[data-company="PTA"].active { background: rgba(22, 163, 74, .11); border-color: rgba(22, 163, 74, .40); color: #166534; }
+html.light-mode .filter-chip[data-company="STA"].active { background: rgba(2, 132, 199, .11); border-color: rgba(2, 132, 199, .40); color: #075985; }
+html.light-mode .filter-chip[data-company="PIR"].active { background: rgba(217, 119, 6, .12); border-color: rgba(217, 119, 6, .42); color: #92400e; }
+
+html.light-mode .filter-chip-open.active {
+  background: rgba(22, 163, 74, .12) !important;
+  border-color: rgba(22, 163, 74, .45) !important;
+  color: #166534 !important;
+}
+
+/* Cartões de agência */
+html.light-mode .result-card {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, .11);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, .06);
+}
+
+html.light-mode .result-card:hover {
+  background: #ffffff;
+  border-color: rgba(2, 132, 199, .42);
+  box-shadow: 0 14px 32px rgba(15, 23, 42, .11);
+}
+
+html.light-mode .result-card-header {
+  border-bottom-color: rgba(15, 23, 42, .08);
+}
+
+html.light-mode .result-title {
+  color: #0369a1;
+}
+
+html.light-mode .company-badge.company-rge { color: #be123c; background: rgba(225, 29, 72, .10); border-color: rgba(225, 29, 72, .28); }
+html.light-mode .company-badge.company-pta { color: #15803d; background: rgba(22, 163, 74, .10); border-color: rgba(22, 163, 74, .28); }
+html.light-mode .company-badge.company-sta { color: #0369a1; background: rgba(2, 132, 199, .10); border-color: rgba(2, 132, 199, .28); }
+html.light-mode .company-badge.company-pir { color: #b45309; background: rgba(217, 119, 6, .11); border-color: rgba(217, 119, 6, .30); }
+
+html.light-mode .agency-type-pill {
+  color: #475569;
+  background: #f1f5f9;
+  border-color: rgba(15, 23, 42, .10);
+}
+
+html.light-mode .agency-type-pill.type-own {
+  color: #075985;
+  background: rgba(2, 132, 199, .10);
+  border-color: rgba(2, 132, 199, .26);
+}
+
+html.light-mode .open-status-badge.status-open { color: #15803d; background: rgba(22, 163, 74, .11); border-color: rgba(22, 163, 74, .30); }
+html.light-mode .open-status-badge.status-closing { color: #b45309; background: rgba(217, 119, 6, .13); border-color: rgba(217, 119, 6, .34); }
+html.light-mode .open-status-badge.status-closed { color: #be123c; background: rgba(225, 29, 72, .09); border-color: rgba(225, 29, 72, .26); }
+html.light-mode .open-status-badge.status-notice { color: #c2410c; background: rgba(234, 88, 12, .11); border-color: rgba(234, 88, 12, .30); }
+
+html.light-mode .card-icon-btn {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, .14);
+  color: #475569;
+}
+
+html.light-mode .card-icon-btn:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+html.light-mode .copy-btn {
+  background: rgba(2, 132, 199, .09);
+  border-color: rgba(2, 132, 199, .28);
+  color: #0369a1;
+}
+
+html.light-mode .copy-btn:hover {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+html.light-mode .result-body {
+  color: #334155;
+}
+
+html.light-mode .agency-field dt {
+  color: #64748b;
+}
+
+html.light-mode .agency-field dd {
+  color: #1e293b;
+}
+
+html.light-mode .agency-field.field-unidade dd {
+  color: #0f172a;
+}
+
+html.light-mode .agency-field.field-cep dd {
+  color: #475569;
+}
+
+html.light-mode .agency-field.field-horario {
+  background: #f1f5f9;
+  border-color: rgba(15, 23, 42, .08);
+}
+
+html.light-mode .agency-field.field-horario dt {
+  color: #0369a1;
+}
+
+html.light-mode .agency-field.field-horario dd {
+  color: #1e293b;
+}
+
+html.light-mode mark.search-highlight {
+  background: rgba(250, 204, 21, .45);
+  color: #422006;
+}
+
+html.light-mode .empty-state h2 {
+  color: #0f172a;
+}
+
+html.light-mode .app-footer {
+  border-top-color: rgba(15, 23, 42, .10);
+  color: #64748b;
+}
+
+html.light-mode #loadMoreButton {
+  color: #0369a1;
+  border-color: rgba(2, 132, 199, .38);
+}
+
+html.light-mode #loadMoreButton:hover {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+html.light-mode .back-to-top {
+  background: rgba(255, 255, 255, .94);
+  border-color: rgba(15, 23, 42, .16);
+  color: #0369a1;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, .14);
+}
+
+html.light-mode .back-to-top:hover {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+/* Modais (Instruções, Aviso, Pausas) e Toast no Modo Claro */
+html.light-mode .modal-content {
+  background: #ffffff;
+  color: #1e293b;
+  border-color: rgba(15, 23, 42, .12);
+  box-shadow: 0 24px 64px rgba(15, 23, 42, .22);
+}
+
+html.light-mode .modal-header,
+html.light-mode .modal-footer {
+  border-color: rgba(15, 23, 42, .10);
+}
+
+html.light-mode .modal-content .btn-close-white {
+  filter: none;
+}
+
+html.light-mode .modal-content .link-info {
+  color: #0369a1 !important;
+}
+
+html.light-mode .pause-modal-clock {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, .12);
+}
+
+html.light-mode .pause-big-clock {
+  color: #0f172a;
+}
+
+html.light-mode .pause-item-card {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, .12);
+}
+
+html.light-mode .pause-item-card.enabled {
+  border-color: rgba(2, 132, 199, .42);
+  background: #ffffff;
+}
+
+html.light-mode .pause-shift-card {
+  background: #f2fbf6;
+  border-color: rgba(22, 163, 74, .28);
+}
+
+html.light-mode .pause-shift-card.enabled {
+  background: #ffffff;
+  border-color: rgba(22, 163, 74, .52);
+}
+
+html.light-mode .pause-shift-chip {
+  background: rgba(22, 163, 74, .11);
+  border-color: rgba(22, 163, 74, .30);
+  color: #15803d;
+}
+
+html.light-mode .empty-relax-btn {
+  background: rgba(245, 158, 11, .14);
+  border-color: rgba(217, 119, 6, .40);
+  color: #92400e;
+}
+
+html.light-mode .empty-relax-btn:hover {
+  background: rgba(245, 158, 11, .24);
+  color: #78350f;
+}
+
+html.light-mode .empty-suggestions-label {
+  color: #475569;
+}
+
+html.light-mode .empty-suggestion-chip {
+  background: rgba(2, 132, 199, .10);
+  border-color: rgba(2, 132, 199, .32);
+  color: #075985;
+}
+
+html.light-mode .empty-suggestion-chip i {
+  color: #0284c7;
+}
+
+html.light-mode .empty-suggestion-chip:hover {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+html.light-mode .empty-suggestion-chip:hover i {
+  color: #ffffff;
+}
+
+html.light-mode .empty-maps-btn {
+  background: rgba(22, 163, 74, .10);
+  border-color: rgba(22, 163, 74, .34);
+  color: #166534;
+}
+
+html.light-mode .empty-maps-btn i {
+  color: #16a34a;
+}
+
+html.light-mode .empty-maps-btn:hover {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #ffffff;
+}
+
+html.light-mode .empty-maps-btn:hover i {
+  color: #ffffff;
+}
+
+html.light-mode .pause-item-title {
+  color: #0f172a;
+}
+
+html.light-mode .pause-duration-chip {
+  background: rgba(2, 132, 199, .10);
+  border-color: rgba(2, 132, 199, .26);
+  color: #0369a1;
+}
+
+html.light-mode .pause-time-input {
+  background: #ffffff;
+  border-color: rgba(15, 23, 42, .18);
+  color: #0f172a;
+}
+
+html.light-mode .pause-active-timer {
+  background: rgba(245, 158, 11, .14);
+  border-color: rgba(217, 119, 6, .42);
+  color: #92400e;
+}
+
+html.light-mode .pause-active-timer .btn-outline-light {
+  color: #78350f;
+  border-color: rgba(120, 53, 15, .38);
+}
+
+html.light-mode .pause-options-row {
+  border-top-color: rgba(15, 23, 42, .10);
+}
+
+html.light-mode .pause-volume-row {
+  color: #334155;
+}
+
+html.light-mode .pause-volume-row i {
+  color: #0284c7;
+}
+
+html.light-mode .pause-volume-value {
+  color: #0f172a;
+}
+
+html.light-mode #appToast {
+  background: #0f172a !important;
+  color: #f8fafc !important;
+}
+
+/* --- Eventos sazonais adaptados com elegância para o Modo Claro --- */
+html.light-mode body.event-christmas {
+  --event-accent: #15803d;
+  --event-accent-soft: rgba(22, 163, 74, .09);
+  --event-border: rgba(22, 163, 74, .28);
+  --event-title: #166534;
+  background-image:
+    radial-gradient(circle at 12% 0%, rgba(22, 163, 74, .11), transparent 34%),
+    radial-gradient(circle at 88% 4%, rgba(217, 119, 6, .10), transparent 32%),
+    linear-gradient(180deg, #f3faf6 0%, #eaf3ee 100%);
+}
+
+html.light-mode body.event-christmas .snowflake {
+  color: rgba(14, 116, 144, .45);
+}
+
+html.light-mode body.event-newyear {
+  --event-accent: #b45309;
+  --event-accent-soft: rgba(217, 119, 6, .09);
+  --event-border: rgba(217, 119, 6, .28);
+  --event-title: #92400e;
+  background-image:
+    radial-gradient(circle at 50% -8%, rgba(245, 158, 11, .14), transparent 36%),
+    radial-gradient(circle at 88% 10%, rgba(147, 51, 234, .09), transparent 32%),
+    linear-gradient(180deg, #faf8f2 0%, #f1eef7 100%);
+}
+
+html.light-mode body.event-junina {
+  --event-accent: #b45309;
+  --event-accent-soft: rgba(217, 119, 6, .09);
+  --event-border: rgba(217, 119, 6, .28);
+  --event-title: #92400e;
+  background-image:
+    radial-gradient(circle at 14% 0%, rgba(245, 158, 11, .12), transparent 34%),
+    radial-gradient(circle at 88% 8%, rgba(22, 163, 74, .09), transparent 32%),
+    linear-gradient(180deg, #fcfaf3 0%, #f2f5ed 100%);
+}
+
+html.light-mode body.event-halloween {
+  --event-accent: #c2410c;
+  --event-accent-soft: rgba(234, 88, 12, .09);
+  --event-border: rgba(234, 88, 12, .30);
+  --event-title: #9a3412;
+  background-image:
+    radial-gradient(circle at 88% 0%, rgba(234, 88, 12, .11), transparent 34%),
+    radial-gradient(circle at 12% 10%, rgba(147, 51, 234, .10), transparent 34%),
+    linear-gradient(180deg, #faf6fc 0%, #f6efe9 100%);
+}
+
+html.light-mode body.event-love {
+  --event-accent: #be185d;
+  --event-accent-soft: rgba(219, 39, 119, .09);
+  --event-border: rgba(219, 39, 119, .28);
+  --event-title: #9d174d;
+  background-image:
+    radial-gradient(circle at 86% 0%, rgba(236, 72, 153, .11), transparent 34%),
+    radial-gradient(circle at 12% 12%, rgba(244, 63, 94, .08), transparent 32%),
+    linear-gradient(180deg, #fdf5f9 0%, #f7edf2 100%);
+}
+
+html.light-mode body.event-brasil {
+  --event-accent: #15803d;
+  --event-accent-soft: rgba(22, 163, 74, .09);
+  --event-border: rgba(22, 163, 74, .28);
+  --event-title: #166534;
+  background-image:
+    radial-gradient(circle at 86% 0%, rgba(234, 179, 8, .12), transparent 32%),
+    radial-gradient(circle at 12% 10%, rgba(22, 163, 74, .11), transparent 32%),
+    linear-gradient(180deg, #f3faf6 0%, #eef4f9 100%);
+}
+
+html.light-mode body[class*="event-"] .event-banner {
+  background: rgba(255, 255, 255, .90);
+  color: var(--event-title);
+  border-color: var(--event-border);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, .08);
+}
+
+html.light-mode body[class*="event-"] .creator-card,
+html.light-mode body[class*="event-"] .toolbar,
+html.light-mode body[class*="event-"] .search-panel,
+html.light-mode body[class*="event-"] .result-card {
+  border-color: var(--event-border);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, .07);
+}
+
+html.light-mode body[class*="event-"] .copy-btn:hover,
+html.light-mode body[class*="event-"] .tool-btn-accent:hover {
+  background: var(--event-accent);
+  border-color: var(--event-accent);
+  color: #ffffff;
+}
+
+html.light-mode body[class*="event-"] .tool-btn-accent:hover i {
+  color: #ffffff;
+}
+
+/* Cor personalizada do usuário no Modo Claro */
+html.light-mode body.user-color-active:not([class*="event-"]):not(.dev-purple):not(.dev-matrix) {
+  background:
+    radial-gradient(circle at 10% 0%, var(--user-color-soft), transparent 32%),
+    radial-gradient(circle at 90% 10%, var(--user-color-glow), transparent 32%),
+    linear-gradient(180deg, #f8fafc 0%, #edf2f7 100%);
+  background-attachment: fixed;
+}
+
+html.light-mode body.user-color-active:not([class*="event-"]):not(.dev-purple):not(.dev-matrix) .result-title,
+html.light-mode body.user-color-active:not([class*="event-"]):not(.dev-purple):not(.dev-matrix) .creator-card .title {
+  color: var(--user-color-light-readable, var(--user-color-readable));
+}
+
+html.light-mode body.user-color-active:not([class*="event-"]):not(.dev-purple):not(.dev-matrix) .copy-btn,
+html.light-mode body.user-color-active:not([class*="event-"]):not(.dev-purple):not(.dev-matrix) .color-picker-button {
+  color: var(--user-color-light-readable, var(--user-color-readable));
+}
+
+html.light-mode body.user-color-active:not([class*="event-"]):not(.dev-purple):not(.dev-matrix) .copy-btn:hover {
+  color: #ffffff;
+  background: var(--user-color-light-readable, var(--user-color-readable));
+}
+
+html.light-mode .kit-redirect-btn {
+  background: #e0f2fe;
+  border-color: rgba(2, 132, 199, .32);
+  color: #0369a1;
+}
+
+html.light-mode .kit-redirect-btn:hover,
+html.light-mode .kit-redirect-btn:focus-visible {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+html.light-mode .holiday-player {
+  background: rgba(255, 255, 255, .95);
+  border-color: rgba(180, 134, 42, .38);
+  color: #1e293b;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, .18);
+}
+
+html.light-mode .holiday-player-head {
+  border-bottom-color: rgba(15, 23, 42, .10);
+}
+
+html.light-mode .holiday-track {
+  color: #92400e;
+}
+
+html.light-mode .player-btn {
+  background: #f1f5f9;
+  border-color: rgba(15, 23, 42, .14);
+  color: #334155;
+}
+
+html.light-mode .player-btn:hover {
+  background: #fef3c7;
+  border-color: rgba(180, 134, 42, .45);
+  color: #92400e;
+}
+
+html.light-mode .holiday-player-foot {
+  background: #f8fafc;
+  border-top-color: rgba(15, 23, 42, .08);
+  color: #475569;
+}
+
+html.light-mode .holiday-yt-credit i {
+  color: #dc2626;
+}
+
+html.light-mode .holiday-yt-link {
+  color: #0f172a;
+}
+
+html.light-mode .holiday-yt-link:hover {
+  color: #b45309;
+}

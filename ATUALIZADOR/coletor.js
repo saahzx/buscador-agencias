@@ -6,9 +6,10 @@ const AgenciasData = require('./data-core.js');
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const V2_HTML_PATH = path.join(ROOT_DIR, 'BuscadorV2', 'index.html');
+const CLEAN_HTML_PATH = path.join(ROOT_DIR, 'BuscadorClean', 'index.html');
 const ORIGINAL_HTML_PATH = path.join(ROOT_DIR, 'buscadoragencia.html');
-const DEFAULT_HTML_TARGETS = [V2_HTML_PATH, ORIGINAL_HTML_PATH];
-const DEFAULT_HTML_PATH = ORIGINAL_HTML_PATH;
+const DEFAULT_HTML_TARGETS = [V2_HTML_PATH, CLEAN_HTML_PATH, ORIGINAL_HTML_PATH];
+const DEFAULT_HTML_PATH = V2_HTML_PATH;
 const BACKUPS_DIR = path.join(__dirname, 'backups');
 const REPORT_PATH = path.join(__dirname, 'relatorio-alteracoes.txt');
 const MANUAL_OVERRIDES_PATH = path.join(__dirname, 'correcoes-manuais.json');

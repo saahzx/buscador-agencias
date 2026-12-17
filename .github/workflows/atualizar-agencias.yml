@@ -35,10 +35,10 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Consultar CPFL e RGE e atualizar BuscadorV2
+      - name: Consultar CPFL e RGE e atualizar BuscadorClean e BuscadorV2
         id: update
         run: |
-          ARGS="--aplicar --html BuscadorV2/index.html"
+          ARGS="--aplicar --html BuscadorV2/index.html --html BuscadorClean/index.html"
           if [ "${{ inputs.atualizar_sem_mudancas }}" != "true" ]; then
             ARGS="$ARGS --somente-se-mudar"
           fi
@@ -50,7 +50,7 @@ jobs:
 
       - name: Enviar atualização (somente se houve mudança real)
         run: |
-          if git diff --quiet -- BuscadorV2/index.html; then
+          if git diff --quiet -- BuscadorV2/index.html BuscadorClean/index.html; then
             echo "## ✅ Tudo já estava atualizado!" >> "$GITHUB_STEP_SUMMARY"
             echo "Nenhuma agência mudou na CPFL/RGE — nenhum deploy foi disparado (**0 créditos gastos no Netlify**)." >> "$GITHUB_STEP_SUMMARY"
             exit 0
@@ -58,10 +58,10 @@ jobs:
 
           git config user.name "Atualizador Automático"
           git config user.email "saahzx@users.noreply.github.com"
-          git add BuscadorV2/index.html
+          git add BuscadorV2/index.html BuscadorClean/index.html
           DATA_BR=$(date +"%d/%m/%Y %H:%M")
           git commit -m "Atualização da lista de agências ($DATA_BR)"
           git push
 
           echo "## 🚀 Lista de agências atualizada e publicada!" >> "$GITHUB_STEP_SUMMARY"
-          echo "O arquivo \`BuscadorV2/index.html\` foi atualizado em **$DATA_BR** e o Netlify vai publicar a nova versão automaticamente em alguns segundos." >> "$GITHUB_STEP_SUMMARY"
+          echo "Os arquivos \`BuscadorClean/index.html\` e \`BuscadorV2/index.html\` foram atualizados em **$DATA_BR** e o Netlify vai publicar as novas versões automaticamente em alguns segundos." >> "$GITHUB_STEP_SUMMARY"

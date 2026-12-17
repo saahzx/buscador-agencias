@@ -1,0 +1,8913 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Sistema interno de consulta de agências CPFL e RGE.">
+  <meta name="color-scheme" content="dark light">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="theme-color" id="metaThemeColor" content="#0f172a">
+  <title>Busca de Agências por Cidade</title>
+
+  <script>
+    try {
+      if (localStorage.getItem('buscador-theme-mode-v1') === 'light') {
+        document.documentElement.classList.add('light-mode');
+        const meta = document.getElementById('metaThemeColor');
+        if (meta) meta.setAttribute('content', '#f8fafc');
+      }
+    } catch {}
+  </script>
+
+  <script id="bloqueio-inspecao">
+    (() => {
+      let lastNoticeAt = 0;
+
+      function notifyBlocked(message) {
+        const now = Date.now();
+        if (now - lastNoticeAt < 900) return;
+        lastNoticeAt = now;
+
+        const toastEl = document.getElementById('appToast');
+        const msgEl = document.getElementById('toastMessage');
+        if (toastEl && msgEl && window.bootstrap?.Toast) {
+          msgEl.textContent = message;
+          window.bootstrap.Toast.getOrCreateInstance(toastEl, { delay: 2000 }).show();
+        }
+      }
+
+      // Desativa o clique com botão direito fora de campos editáveis (pesquisa/chat)
+      document.addEventListener('contextmenu', event => {
+        const target = event.target;
+        const isEditable = target instanceof Element && Boolean(target.closest('input, textarea, [contenteditable="true"]'));
+        if (isEditable) return;
+        event.preventDefault();
+        notifyBlocked('Clique com botão direito desativado.');
+      }, { capture: true });
+
+      // Bloqueia atalhos comuns de inspeção e exibição de código-fonte
+      document.addEventListener('keydown', event => {
+        const key = String(event.key || '').toLowerCase();
+        const isF12 = event.key === 'F12' || event.keyCode === 123;
+        const isCtrlU = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && key === 'u';
+        const isDevToolsShortcut =
+          (event.ctrlKey && event.shiftKey && !event.altKey && ['i', 'j', 'c'].includes(key)) ||
+          (event.metaKey && event.altKey && ['i', 'j', 'c'].includes(key));
+
+        if (isF12 || isCtrlU || isDevToolsShortcut) {
+          event.preventDefault();
+          event.stopPropagation();
+          notifyBlocked('Atalho de inspeção desativado.');
+        }
+      }, { capture: true });
+    })();
+  </script>
+
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%E2%9A%A1%3C/text%3E%3C/svg%3E">
+
+  <link rel="stylesheet" href="css/estilo.css">
+  <link rel="stylesheet" href="css/eventos.css">
+  <link rel="stylesheet" href="css/tema-claro.css">
+</head>
+<body>
+  <div id="seasonLayer" class="season-layer" aria-hidden="true"></div>
+  <div id="eventLayer" aria-hidden="true"></div>
+  <div id="ufoEasterEgg" aria-hidden="true">🛸</div>
+
+  <main class="app-shell">
+    <header class="hero">
+      <div class="hero-copy">
+        <h1>Busca de Agências por Cidade</h1>
+        <p>Sistema de consulta CPFL e RGE</p>
+        <div id="eventStatus" class="event-banner hero-event-banner" aria-live="polite" aria-label="Evento visual ativo"></div>
+      </div>
+
+      <aside class="creator-card" aria-label="Créditos do sistema">
+        <div class="title">Criado por</div>
+        <div class="name samuel">SAMUEL DA SILVA</div>
+        <div class="name victor">VICTOR CESAR</div>
+        <div class="support">Apoio: GPT | CLAUDE</div>
+      </aside>
+    </header>
+
+    <section class="toolbar" aria-label="Utilitários e aparência">
+      <div class="toolbar-actions toolbar-primary">
+        <a
+          href="https://buscadorkit.netlify.app/"
+          target="_blank"
+          rel="noopener"
+          class="tool-btn kit-redirect-btn"
+          title="Abrir Kit do Atendente: Relógio & Pausas, Bloco de Notas para 3 clientes e Tela Ativa"
+        >
+          <i class="bi bi-toolbox" aria-hidden="true"></i>
+          <span>Kit do Atendente</span>
+          <i class="bi bi-box-arrow-up-right kit-ext-icon" aria-hidden="true"></i>
+        </a>
+      </div>
+
+      <div class="toolbar-utils">
+        <button type="button" class="tool-icon-btn" data-bs-toggle="modal" data-bs-target="#instructionsModal" title="Instruções de uso" aria-label="Instruções de uso">
+          <i class="bi bi-question-circle" aria-hidden="true"></i>
+        </button>
+        <button type="button" id="warningButton" class="tool-icon-btn tool-icon-warn" data-bs-toggle="modal" data-bs-target="#warningModal" title="Aviso importante" aria-label="Aviso importante">
+          <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
+        </button>
+        <div class="appearance-wrap" id="appearanceWrap">
+          <button type="button" id="colorPickerButton" class="tool-icon-btn color-picker-button" title="Aparência e cor do site" aria-label="Aparência e cor do site" aria-expanded="false" aria-controls="appearancePopover">
+            <i class="bi bi-palette-fill" aria-hidden="true"></i>
+            <span id="colorPreview" class="color-preview-dot" aria-hidden="true"></span>
+          </button>
+          <input type="color" id="siteColorPicker" class="color-picker-field" value="#7dd3fc" aria-label="Escolher cor do site">
+
+          <div id="appearancePopover" class="appearance-popover" role="dialog" aria-label="Aparência e cor do site" aria-hidden="true">
+            <div class="appearance-head">
+              <span><i class="bi bi-palette2 me-1" aria-hidden="true"></i> Aparência</span>
+              <button type="button" id="appearanceCloseBtn" class="appearance-close" aria-label="Fechar aparência">
+                <i class="bi bi-x-lg" aria-hidden="true"></i>
+              </button>
+            </div>
+
+            <div class="appearance-label">Tema da tela</div>
+            <div class="appearance-mode-toggle" role="group" aria-label="Alternar entre modo escuro e claro">
+              <button type="button" id="themeDarkBtn" class="mode-pill-btn active" aria-pressed="true">
+                <i class="bi bi-moon-stars-fill" aria-hidden="true"></i> Escuro
+              </button>
+              <button type="button" id="themeLightBtn" class="mode-pill-btn" aria-pressed="false">
+                <i class="bi bi-sun-fill" aria-hidden="true"></i> Claro
+              </button>
+            </div>
+
+            <div id="appearanceEventBox" class="appearance-event-box d-none">
+              <div id="appearanceEventNotice" class="appearance-event-notice"></div>
+              <label class="form-check form-switch appearance-event-switch">
+                <input type="checkbox" id="appearanceEventToggle" class="form-check-input">
+                <span class="form-check-label">Mostrar evento sazonal</span>
+              </label>
+            </div>
+
+            <div class="appearance-label">Cor de destaque</div>
+            <div id="appearanceSwatches" class="appearance-swatches"></div>
+
+            <div class="appearance-actions">
+              <button type="button" id="appearanceCustomColorBtn" class="appearance-action-btn">
+                <i class="bi bi-eyedropper" aria-hidden="true"></i> Outra cor...
+              </button>
+              <button type="button" id="resetColorButton" class="appearance-action-btn color-reset-button d-none">
+                <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i> Padrão
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Mantidos para leitores de tela e diagnóstico do painel dev -->
+      <span id="totalCount" class="visually-hidden">0 agências</span>
+      <span id="filteredCount" class="visually-hidden">0 resultados</span>
+    </section>
+
+    <section class="search-panel" aria-label="Pesquisa de agências">
+      <div class="search-grid">
+        <div class="input-wrap" id="searchInputWrap">
+          <i class="bi bi-search" aria-hidden="true"></i>
+          <label class="visually-hidden" for="searchInput">Pesquisar agência</label>
+          <input
+            id="searchInput"
+            class="form-control form-control-lg"
+            type="search"
+            placeholder="Digite o nome da cidade, bairro, endereço ou CEP"
+            autocomplete="off"
+            spellcheck="false"
+          >
+          <kbd class="shortcut-hint" aria-hidden="true" title="Pressione / para pesquisar">/</kbd>
+        </div>
+
+        <button type="button" id="clearButton" class="btn btn-outline-light">
+          <i class="bi bi-x-circle me-1" aria-hidden="true"></i> Limpar
+        </button>
+      </div>
+
+      <div class="company-filters" id="companyFilters" role="group" aria-label="Filtrar por distribuidora">
+        <span class="filter-label">Distribuidora:</span>
+        <button type="button" class="filter-chip active" data-company="ALL" aria-pressed="true">
+          Todas <span class="chip-count">0</span>
+        </button>
+        <button type="button" class="filter-chip" data-company="RGE" aria-pressed="false" title="Rio Grande Energia">
+          <span class="dot" aria-hidden="true"></span>RGE <span class="chip-count">0</span>
+        </button>
+        <button type="button" class="filter-chip" data-company="PTA" aria-pressed="false" title="CPFL Paulista">
+          <span class="dot" aria-hidden="true"></span>PTA <span class="chip-count">0</span>
+        </button>
+        <button type="button" class="filter-chip" data-company="STA" aria-pressed="false" title="CPFL Santa Cruz">
+          <span class="dot" aria-hidden="true"></span>STA <span class="chip-count">0</span>
+        </button>
+        <button type="button" class="filter-chip" data-company="PIR" aria-pressed="false" title="CPFL Piratininga">
+          <span class="dot" aria-hidden="true"></span>PIR <span class="chip-count">0</span>
+        </button>
+        <button type="button" id="openNowFilterBtn" class="filter-chip filter-chip-open" aria-pressed="false" title="Mostrar apenas agências com estimativa de atendimento aberto agora">
+          <span class="dot-open" aria-hidden="true"></span>Abertas agora <span id="openNowCount" class="chip-count">0</span>
+        </button>
+      </div>
+
+      <div class="search-help">
+        Pesquise mesmo sem acentos ou maiúsculas. Atalhos: <strong>/</strong> foca a busca e <strong>Esc</strong> limpa.
+      </div>
+    </section>
+
+    <div class="results-header">
+      <span id="resultsSummary">Digite algo para iniciar a pesquisa.</span>
+      <span id="renderSummary"></span>
+    </div>
+
+    <section id="results" class="results-grid" aria-live="polite" aria-busy="false"></section>
+
+    <div id="loadMoreWrap" class="load-more-wrap d-none">
+      <button type="button" id="loadMoreButton" class="btn btn-outline-info">
+        <i class="bi bi-plus-circle me-1" aria-hidden="true"></i> Mostrar mais
+      </button>
+    </div>
+
+    <footer class="app-footer">
+      <span>Ordenado por cidade. (Atualizado 16/12/2026).</span>
+      <span>Versão Clean • Consulta</span>
+    </footer>
+  </main>
+
+  <button type="button" id="backToTop" class="back-to-top" aria-label="Voltar ao topo" title="Voltar ao topo">
+    <i class="bi bi-arrow-up" aria-hidden="true"></i>
+  </button>
+
+  <!-- Livro 3D festivo programado (24/25 de Dezembro e 31 Dez / 01-02 Jan) -->
+  <div id="holidayBackdrop" class="holiday-backdrop" role="dialog" aria-modal="true" aria-labelledby="holidayKicker" aria-hidden="true">
+    <div class="holiday-book-shell">
+      <div class="booklet-topbar">
+        <div id="holidayKicker" class="holiday-kicker">25 de Dezembro • Natal</div>
+        <div class="booklet-top-right">
+          <span id="bookletCounter" class="booklet-counter">Capa</span>
+          <button type="button" id="holidayClose" class="holiday-close" aria-label="Fechar livro festivo" title="Fechar">
+            <i class="bi bi-x-lg" aria-hidden="true"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="book3d-scene">
+        <div id="book3d" class="book3d is-closed">
+          <div class="book3d-ribbon" aria-hidden="true"></div>
+          <div class="book3d-base-left" aria-hidden="true"></div>
+          <div id="book3dBaseRight" class="book3d-base-right"></div>
+          <div id="book3dSheets"></div>
+        </div>
+      </div>
+
+      <div class="booklet-controls-dock">
+        <div class="booklet-music-bar">
+          <span class="booklet-music-info">
+            <i class="bi bi-music-note-beamed" aria-hidden="true"></i>
+            <span id="holidayMusicLabel">Preparando música festiva...</span>
+          </span>
+          <button type="button" id="bookletMusicBtn" class="booklet-music-btn">
+            <i class="bi bi-play-fill" aria-hidden="true"></i>
+            <span id="bookletMusicBtnText">Tocar</span>
+          </button>
+        </div>
+
+        <nav class="booklet-nav" aria-label="Páginas do livro festivo">
+          <button type="button" id="bookletPrevBtn" class="holiday-btn-secondary booklet-nav-left" disabled>
+            <i class="bi bi-chevron-left" aria-hidden="true"></i> Voltar página
+          </button>
+          <div id="bookletDots" class="booklet-dots" role="tablist" aria-label="Ir para abertura do livro"></div>
+          <button type="button" id="bookletNextBtn" class="holiday-btn-primary booklet-nav-right">
+            <span id="bookletNextLabel">Abrir livro</span>
+            <i class="bi bi-chevron-right" aria-hidden="true"></i>
+          </button>
+        </nav>
+      </div>
+    </div>
+  </div>
+
+  <!-- Mini player YouTube discreto (conforme termos do YouTube: viewport visível >= 200x200px) -->
+  <aside id="holidayPlayer" class="holiday-player" role="region" aria-label="Player oficial do YouTube para música festiva" aria-hidden="true">
+    <div class="holiday-player-head">
+      <div class="holiday-player-title">
+        <div class="eq-bars" aria-hidden="true"><span></span><span></span><span></span></div>
+        <span class="holiday-track" id="holidayTrackName">Last Christmas</span>
+      </div>
+      <div class="holiday-player-actions">
+        <button type="button" id="playerToggleBtn" class="player-btn" aria-label="Pausar ou tocar vídeo" title="Pausar / Tocar">
+          <i class="bi bi-play-fill" aria-hidden="true"></i>
+        </button>
+        <button type="button" id="playerMuteBtn" class="player-btn" aria-label="Silenciar ou ativar som" title="Silenciar / Ativar som">
+          <i class="bi bi-volume-up-fill" aria-hidden="true"></i>
+        </button>
+        <button type="button" id="playerSizeBtn" class="player-btn" aria-label="Alternar largura do player" title="Expandir / Compactar">
+          <i class="bi bi-arrows-angle-expand" aria-hidden="true"></i>
+        </button>
+        <button type="button" id="playerCloseBtn" class="player-btn" aria-label="Parar e fechar player" title="Parar e fechar">
+          <i class="bi bi-x-lg" aria-hidden="true"></i>
+        </button>
+      </div>
+    </div>
+
+    <div class="holiday-yt-frame">
+      <div id="holidayYtMount"></div>
+      <div id="holidayYtFallback" class="holiday-yt-fallback d-none" role="status">
+        <i class="bi bi-youtube" aria-hidden="true"></i>
+        <span id="holidayYtFallbackText">Não foi possível carregar o player do YouTube.</span>
+        <a id="holidayYtFallbackLink" href="https://www.youtube.com/" target="_blank" rel="noopener noreferrer">Assistir no YouTube</a>
+      </div>
+    </div>
+
+    <div class="holiday-player-foot">
+      <span class="holiday-yt-credit" id="holidayTrackCredit">
+        <i class="bi bi-youtube" aria-hidden="true"></i>
+        <span>YouTube oficial</span>
+      </span>
+      <a id="holidayYtLink" class="holiday-yt-link" href="https://www.youtube.com/" target="_blank" rel="noopener noreferrer" title="Abrir vídeo oficial no YouTube">
+        YouTube <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
+      </a>
+    </div>
+  </aside>
+
+  <!-- Modal de Instruções -->
+  <div class="modal fade" id="instructionsModal" tabindex="-1" aria-labelledby="instructionsTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2 class="modal-title fs-5" id="instructionsTitle">
+            <i class="bi bi-mortarboard me-2" aria-hidden="true"></i>Como usar
+          </h2>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+        </div>
+        <div class="modal-body">
+          <ol class="mb-3 tutorial-steps-list">
+            <li><strong>Pesquisar:</strong> digite a cidade, bairro, endereço ou CEP na barra de busca (não precisa de acentos nem maiúsculas). Exemplos: <code>our</code>, <code>ouri</code>, <code>varze</code>.</li>
+            <li><strong>Filtrar:</strong> use os botões de distribuidora (<code>RGE</code>, <code>PTA</code>, <code>STA</code>, <code>PIR</code>) ou <code>Abertas agora</code> para refinar os resultados.</li>
+            <li><strong>Copiar e Mapa:</strong> clique no ícone de prancheta no cartão da agência para copiar o endereço completo, ou no ícone de mapa para abrir no Google Maps.</li>
+            <li><strong>Aparência:</strong> clique na paleta de cores <code>🎨</code> no topo para alternar entre Modo Escuro, Modo Claro e sua cor favorita.</li>
+            <li><strong>Kit do Atendente:</strong> precisa de alarme de pausas, bloco de notas ou tela ativa? Clique em <strong>Kit do Atendente</strong> na barra superior para abrir o painel complementar em outra aba.</li>
+          </ol>
+
+          <hr class="border-secondary">
+          <h6 class="mb-2"><i class="bi bi-link-45deg"></i> Sites oficiais para conferência</h6>
+          <p class="mb-2">Confirme endereços e horários nos canais oficiais:</p>
+          <ul class="mb-3">
+            <li><a class="link-info" href="https://www.cpfl.com.br/atendimento-presencial-rge" target="_blank" rel="noopener">RGE — Atendimento presencial</a></li>
+            <li><a class="link-info" href="https://www.cpfl.com.br/atendimento-presencial-piratininga" target="_blank" rel="noopener">CPFL Piratininga — Atendimento presencial</a></li>
+            <li><a class="link-info" href="https://www.cpfl.com.br/atendimento-presencial-paulista" target="_blank" rel="noopener">CPFL Paulista — Atendimento presencial</a></li>
+            <li><a class="link-info" href="https://www.cpfl.com.br/atendimento-presencial-santacruz" target="_blank" rel="noopener">CPFL Santa Cruz — Atendimento presencial</a></li>
+          </ul>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-success" data-bs-dismiss="modal">
+            <i class="bi bi-check2 me-1" aria-hidden="true"></i> Entendi
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Aviso -->
+  <div class="modal fade" id="warningModal" tabindex="-1" aria-labelledby="warningTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content border-warning">
+        <div class="modal-header">
+          <h2 class="modal-title fs-5" id="warningTitle">
+            <i class="bi bi-shield-exclamation me-2" aria-hidden="true"></i>Aviso importante
+          </h2>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
+        </div>
+        <div class="modal-body small">
+          As informações de <strong>endereços</strong>, <strong>agências</strong> e <strong>horários</strong> podem sofrer alterações sem aviso prévio.<br>
+          <strong>Recomendamos</strong> verificar sempre os <u>sites oficiais</u> das distribuidoras para confirmar os dados mais recentes. O uso deste buscador é de <strong>responsabilidade exclusiva do usuário</strong>.
+        </div>
+        <div class="modal-footer">
+          <button type="button" id="acknowledgeWarning" class="btn btn-warning" data-bs-dismiss="modal">
+            <i class="bi bi-check2-circle me-1" aria-hidden="true"></i> Li e entendi
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast de confirmação -->
+  <div class="toast-container position-fixed bottom-0 end-0 p-3">
+    <div id="appToast" class="toast text-bg-dark border-secondary" role="status" aria-live="polite" aria-atomic="true">
+      <div class="d-flex">
+        <div id="toastMessage" class="toast-body">Informação copiada.</div>
+        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Fechar"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Central do Desenvolvedor -->
+  <div id="devBackdrop"></div>
+  <section id="devPanel" role="dialog" aria-modal="true" aria-labelledby="devTitle" tabindex="-1">
+    <div class="dev-head">
+      <div>
+        <h2 id="devTitle">⚡ Central do Desenvolvedor</h2>
+        <p>Controle visual, diagnóstico da base e ferramentas internas.</p>
+        <div class="dev-statusline">
+          <span class="dev-chip">Konami: ↑ ↑ ↓ ↓ ← → ← → B A</span>
+          <span class="dev-chip">Busca secreta: developer</span>
+          <span class="dev-chip">Easter egg: ovni</span>
+        </div>
+      </div>
+      <button type="button" id="devClose" class="dev-close" aria-label="Fechar painel"><i class="bi bi-x-lg"></i> Fechar</button>
+    </div>
+    <div class="dev-content">
+      <div class="dev-grid">
+        <section class="dev-box">
+          <h3><i class="bi bi-stars"></i> Eventos do site</h3>
+          <div class="dev-buttons" id="devEventButtons">
+            <button type="button" class="dev-action" data-event="auto"><i class="bi bi-calendar-event"></i>Automático</button>
+            <button type="button" class="dev-action" data-event="none"><i class="bi bi-slash-circle"></i>Sem evento</button>
+            <button type="button" class="dev-action" data-event="junina">🌽 Festa Junina</button>
+            <button type="button" class="dev-action" data-event="halloween">🎃 Halloween</button>
+            <button type="button" class="dev-action" data-event="christmas">🎄 Natal</button>
+            <button type="button" class="dev-action" data-event="newyear">🎆 Ano Novo</button>
+            <button type="button" class="dev-action" data-event="love">💗 Namorados</button>
+            <button type="button" class="dev-action" data-event="brasil">🇧🇷 Brasil</button>
+          </div>
+          <h3 class="mt-3"><i class="bi bi-palette"></i> Tema técnico</h3>
+          <div class="dev-buttons" id="devThemeButtons">
+            <button type="button" class="dev-action" data-theme="default"><i class="bi bi-circle-half"></i>Padrão</button>
+            <button type="button" class="dev-action" data-theme="purple"><i class="bi bi-stars"></i>Roxo</button>
+            <button type="button" class="dev-action" data-theme="matrix"><i class="bi bi-terminal"></i>Matrix</button>
+          </div>
+        </section>
+        <section class="dev-box">
+          <h3><i class="bi bi-tools"></i> Ferramentas</h3>
+          <div class="dev-buttons">
+            <button type="button" class="dev-action" id="devCopyAll"><i class="bi bi-copy"></i>Copiar base</button>
+            <button type="button" class="dev-action" id="devExport"><i class="bi bi-download"></i>Exportar TXT</button>
+            <button type="button" class="dev-action" id="devTestNatal">🎄 Testar Natal (24/25)</button>
+            <button type="button" class="dev-action" id="devTestAnoNovo">🎆 Testar Ano Novo</button>
+            <button type="button" class="dev-action" id="devTestOvni">🛸 Testar OVNI</button>
+            <button type="button" class="dev-action" id="devFocusSearch"><i class="bi bi-search"></i>Focar busca</button>
+            <button type="button" class="dev-action" id="devReload"><i class="bi bi-arrow-clockwise"></i>Recarregar</button>
+            <button type="button" class="dev-action" id="devReset"><i class="bi bi-eraser"></i>Restaurar tudo</button>
+          </div>
+          <p class="dev-footer-note">Os controles visuais ficam salvos neste navegador.</p>
+        </section>
+        <section class="dev-box">
+          <h3><i class="bi bi-activity"></i> Diagnóstico ao vivo</h3>
+          <div class="dev-metrics">
+            <div class="dev-metric"><span>Registros</span><strong id="devRecords">0</strong></div>
+            <div class="dev-metric"><span>Resultados atuais</span><strong id="devVisible">0</strong></div>
+            <div class="dev-metric"><span>Tamanho da base</span><strong id="devSize">0 KB</strong></div>
+            <div class="dev-metric"><span>Navegador</span><strong id="devBrowser">—</strong></div>
+            <div class="dev-metric"><span>Evento ativo</span><strong id="devEvent">Nenhum</strong></div>
+            <div class="dev-metric"><span>Tema técnico</span><strong id="devTheme">Padrão</strong></div>
+            <div class="dev-metric"><span>Viewport</span><strong id="devViewport">—</strong></div>
+            <div class="dev-metric"><span>Plataforma</span><strong id="devPlatform">—</strong></div>
+          </div>
+          <h3><i class="bi bi-journal-code"></i> Log interno</h3>
+          <div id="devLog" class="dev-log" aria-live="polite"></div>
+        </section>
+      </div>
+    </div>
+  </section>
+
+  <!-- BASE DE DADOS: compatível com o ATUALIZADOR local. Não altere id="agencias_txt" nem type="text/plain". -->
+  <script id="agencias_txt" type="text/plain">
+[RGE]
+Água Santa – Centro
+Rede Fácil
+Unidade
+Liliani de Paula/Sakka Telecom
+Endereço
+Rua Theodoro Rech Nº 777 sala 02
+Bairro, cidade e UF
+Centro - Água Santa - RS
+Horário de atendimento
+3ª a 6ª das 10h00min as 12h00min
+
+[PTA]
+Águas de Lindóia – CENTRO
+Rede Fácil
+Unidade
+MARIA JULIA ARAUJO OLIVEIRA
+Endereço
+AVENIDA BRASIL Nº 284
+Bairro, cidade e UF
+CENTRO - Águas de Lindóia - SP
+CEP
+13940-284
+Horário de atendimento
+Segunda à Sexta das 08:30h às 12:00h e das 13h às 17:30h
+
+[STA]
+Águas de Santa Bárbara – Vila Cantizani
+Rede Fácil
+Unidade
+ELETRO TV SAT
+Endereço
+Av. Ataliba Leonel Nº 355
+Bairro, cidade e UF
+Vila Cantizani - Águas de Santa Bárbara - SP
+CEP
+3765-1661
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00
+
+[PTA]
+Águas de São Pedro – CENTRO
+Rede Fácil
+Unidade
+LOJA ME MIMEI
+Endereço
+AV. CARLOS MAURO Nº 161 SHOPPING VILA RODRIGUES
+Bairro, cidade e UF
+CENTRO - Águas de São Pedro - SP
+CEP
+13528-027
+Horário de atendimento
+Segunda à Sexta das 09h às 13h
+
+[RGE]
+Agudo – Centro
+Rede Fácil
+Unidade
+Conveniado - Belluz Soluções Energia
+Endereço
+Rua Marechal Deodoro Nº 567 Sala 01
+Bairro, cidade e UF
+Centro - Agudo - RS
+Horário de atendimento
+2ª a 6ª 08h00min às 11h30min e das 13h30min às 18h00min
+
+[PTA]
+Agudos – Santa Cecilia
+Rede Fácil
+Unidade
+LIGTH PIRES
+Endereço
+Rua Andrade Neve Nº 596
+Bairro, cidade e UF
+Santa Cecilia - Agudos - SP
+CEP
+17120-000
+Horário de atendimento
+Segunda à Sexta das 08h às 16h
+
+[RGE]
+Ajuricaba – Centro
+Rede Fácil
+Unidade
+Pizutti & Uhde Ltda
+Endereço
+Rua da Matriz Nº 1247
+Bairro, cidade e UF
+Centro - Ajuricaba - RS
+Horário de atendimento
+2ª a 6ª das 13h30min as 17h30min
+
+[STA]
+Alambari – Centro
+Rede Fácil
+Unidade
+ITAJOMAR - MATERIAS ELÉTRICOS
+Endereço
+Rua Dahir Rachid Nº 1900
+Bairro, cidade e UF
+Centro - Alambari - SP
+CEP
+18220-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00
+
+[RGE]
+Alecrim – Centro
+Rede Fácil
+Unidade
+Rui Egidio Benetti/Benetti Comercio Representações
+Endereço
+Av. Carlos A Schaedler Nº 678
+Bairro, cidade e UF
+Centro - Alecrim - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 10h00min
+
+[RGE]
+Alegrete – Centro
+Rede Fácil
+Unidade
+Banri Ponto França & Izolan / FRANCA & IZOLAN LTDA
+Endereço
+Rua Gaspar Martins Nº 38 Terreo Clube
+Bairro, cidade e UF
+Centro - Alegrete - RS
+Horário de atendimento
+2ª a 6ª das 08h30min as 16h30min (SEM FECHAR AO MEIO-DIA)
+
+[RGE]
+Alegria – Centro
+Rede Fácil
+Unidade
+KF Materiais de Construção Ltda
+Endereço
+Rua 13 de Maio Nº 1420, Sala 01
+Bairro, cidade e UF
+Centro - Alegria - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 10h00min
+
+[RGE]
+Alpestre – Centro
+Rede Fácil
+Unidade
+M & O Revenda de Celulares e Confecções
+Endereço
+AV Farrapos Nº 430, Sala 01
+Bairro, cidade e UF
+Centro - Alpestre - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[PTA]
+Altair – CENTRO
+Rede Fácil
+Unidade
+ART E COR
+Endereço
+RUA DOIS Nº 250
+Bairro, cidade e UF
+CENTRO - Altair - SP
+CEP
+15.430-000
+Horário de atendimento
+Segunda a Sexta das 8h às 10h
+
+[PTA]
+Altinópolis – CENTRO
+Rede Fácil
+Unidade
+ELÉTRICA NACIONAL
+Endereço
+AV. DR. ALBERTO CRIVELENTE Nº 735
+Bairro, cidade e UF
+CENTRO - Altinópolis - SP
+CEP
+14.350-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Alto Alegre – CENTRO
+Rede Fácil
+Unidade
+AURO MATERIAIS PARA CONSTRUÇÃO
+Endereço
+RUA MAL. DEODORO DA FONSECA Nº 71
+Bairro, cidade e UF
+CENTRO - Alto Alegre - SP
+CEP
+16.310-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Alto Feliz – Centro
+Rede Fácil
+Unidade
+Darci G. Weissheimer & Cia Ltda - ME
+Endereço
+Rua Gustavo Weissheimer N° 30
+Bairro, cidade e UF
+Centro - Alto Feliz - RS
+Horário de atendimento
+2ª a 5ª das 14h00min as 16h00min
+
+[PIR]
+Alumínio – Vila Santa Luzia
+Rede Fácil
+Unidade
+AVENIDA MATERIAIS ELÉTRICOS
+Endereço
+Rua Jose Cerione Nº 111
+Bairro, cidade e UF
+Vila Santa Luzia - Alumínio - SP
+CEP
+18125-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00
+
+[PTA]
+Álvaro de Carvalho – CENTRO
+Rede Fácil
+Unidade
+DROG. SÃO RAFAEL DE ALVARO DE CARVALHO LTDA - ME
+Endereço
+RUA CORNELIO MARCONDES DE MELO Nº 60
+Bairro, cidade e UF
+CENTRO - Álvaro de Carvalho - SP
+CEP
+17.410-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[PTA]
+Alvinlândia – CENTRO
+Rede Fácil
+Unidade
+DROGARIA SÃO JOSÉ - MARCIO
+Endereço
+RUA GETULIO VARGAS Nº 505
+Bairro, cidade e UF
+CENTRO - Alvinlândia - SP
+CEP
+17430-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Americana – São Manoel
+Agência CPFL
+Endereço
+Rua Tercilio Brunelli Nº 38
+Bairro, cidade e UF
+São Manoel - Americana - SP
+CEP
+13.472-070
+Horário de atendimento
+Segunda à Sexta das 08h às 16h
+
+[PTA]
+Américo Brasiliense – BELA VISTA
+Rede Fácil
+Unidade
+LUIZ ANTONIA NOLI
+Endereço
+RUA FRANCISCO MARTIMIANO DE OLIVEIRA Nº 362
+Bairro, cidade e UF
+BELA VISTA - Américo Brasiliense - SP
+CEP
+14820-302
+Horário de atendimento
+Segunda à Sexta das 08:30 as 12:00 das 13:00 as 17:30
+
+[PTA]
+Amparo – Centro
+Rede Fácil
+Unidade
+Eletro Vision - Engenharia Elétrica
+Endereço
+Avenida Bernardino de Campos, 1340 - Sala 12 - Loja anexa ao Supermercado Santana
+Bairro, cidade e UF
+Centro - Amparo - SP
+CEP
+13900-400
+Horário de atendimento
+Segunda-feira a sexta-feira, das 9h às 17h
+
+[PTA]
+Analândia – CENTRO
+Rede Fácil
+Unidade
+ANALANDIA IMOVEIS
+Endereço
+RUA 4 Nº 261
+Bairro, cidade e UF
+CENTRO - Analândia - SP
+CEP
+13.550-000
+Horário de atendimento
+Segunda à Sexta das 08h00 às 12h00
+
+[RGE]
+André da Rocha – Centro
+Rede Fácil
+Unidade
+Marcon Supermercado
+Endereço
+Av. Buarque de Machado Nº 1778, Sala 01
+Bairro, cidade e UF
+Centro - André da Rocha - RS
+Horário de atendimento
+2ª a 5ª das 15h00min as 17h00min
+
+[RGE]
+Anta Gorda – Centro
+Rede Fácil
+Unidade
+RELUX INSTALACOES LTDA
+Endereço
+Rua Julio de Castilhos Nº 771
+Bairro, cidade e UF
+Centro - Anta Gorda - RS
+CEP
+95.980-000
+Horário de atendimento
+2ª a 6ª das 13h30min as 17h30min
+
+[RGE]
+Antonio Prado – Fátima
+Rede Fácil
+Unidade
+Eletro Serra Comercio De Materiais Eletricos Ltda
+Endereço
+Rua Sete De Setembro Nº 635
+Bairro, cidade e UF
+Fátima - Antonio Prado - RS
+Horário de atendimento
+2ª a 6ª das 09h30min as 11h30min e das 14h00min as 16h00min
+
+[PIR]
+Araçariguama – Terra Baixa
+Rede Fácil
+Unidade
+AVENIDA PADRÕES DE ENERGIA
+Endereço
+Rua Leopoldo da Silva Nº 266
+Bairro, cidade e UF
+Terra Baixa - Araçariguama - SP
+CEP
+18147-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00
+
+[PTA]
+Araçatuba – Jardim do Prado
+Agência CPFL
+Endereço
+Rua Governador Pedro de Toledo Nº 137
+Bairro, cidade e UF
+Jardim do Prado - Araçatuba - SP
+CEP
+16.025-405
+Horário de atendimento
+Segunda à Sexta das 08h às 16h
+
+[PIR]
+Araçoiaba da Serra – Centro
+Rede Fácil
+Unidade
+PAPELARIA KARINA
+Endereço
+Rua Angela Antunes Duarte Nº 61
+Bairro, cidade e UF
+Centro - Araçoiaba da Serra - SP
+CEP
+18190-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00 e das 13h00 às 17h00
+
+[PTA]
+Aramina – VILA ELZA
+Rede Fácil
+Unidade
+MATERIAIS PARA CONSTRUÇÃO MG ARAMINA LTDA - ME
+Endereço
+RUA OSWALDO CAMPOS Nº 1270
+Bairro, cidade e UF
+VILA ELZA - Aramina - SP
+CEP
+14.550-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[STA]
+Arandu – Centro
+Rede Fácil
+Unidade
+ORGANIZAÇÃO CONTÁBIL MASTERCON
+Endereço
+Praça Dr. João Coutinho de Lima Nº 259
+Bairro, cidade e UF
+Centro - Arandu - SP
+CEP
+18710-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00
+
+[PTA]
+Araraquara – Centro
+Agência CPFL
+Endereço
+Rua dos Expedicionários do Brasil Nº 2178
+Bairro, cidade e UF
+Centro - Araraquara - SP
+CEP
+14801-360
+Horário de atendimento
+Segunda à Sexta das 08h00 às 16h00
+
+[RGE]
+Araricá – Centro
+Rede Fácil
+Unidade
+MAFRA Material de Construção
+Endereço
+R JULIO KONRATH, 655
+Bairro, cidade e UF
+Centro - Araricá - RS
+CEP
+93.880-000
+Horário de atendimento
+Segunda a Sexta-feira das 7h45min às 11h45min
+
+[RGE]
+Aratiba – Centro
+Rede Fácil
+Unidade
+MORGANA SERVIÇOS CADASTRAIS
+Endereço
+Rua 15 de Novembro Nº 495 Sala 02
+Bairro, cidade e UF
+Centro - Aratiba - RS
+Horário de atendimento
+2ª a 6ª das 13h30min as 17h30min
+
+[STA]
+Arceburgo – Centro
+Rede Fácil
+Unidade
+JUMPER HOUSE
+Endereço
+Rua Balbino Soares Nº 92
+Bairro, cidade e UF
+Centro - Arceburgo - SP
+CEP
+37820-000
+Horário de atendimento
+Segunda a Sexta das 13h00 às 17h00
+
+[PTA]
+Arealva – CENTRO
+Rede Fácil
+Unidade
+ESCRITÓRIO ALVORADA
+Endereço
+RUA JOAQUIM MAIA Nº 564
+Bairro, cidade e UF
+CENTRO - Arealva - SP
+CEP
+17.160-000
+Horário de atendimento
+Segunda à Sexta das 07h30 às 11h30
+
+[PTA]
+Areiópolis – CENTRO
+Rede Fácil
+Unidade
+L & L ELÉTRICO AREIÓPOLIS LTDA- ME
+Endereço
+RUA CANUTO HELENE Nº 42
+Bairro, cidade e UF
+CENTRO - Areiópolis - SP
+CEP
+18.670-000
+Horário de atendimento
+Segunda à Sexta das 14h ás 18h
+
+[PTA]
+Ariranha – CENTRO
+Rede Fácil
+Unidade
+HIDROLUZ
+Endereço
+RUA DR. OLIVEIRA NEVES Nº 204
+Bairro, cidade e UF
+CENTRO - Ariranha - SP
+CEP
+15.960-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Arroio do Meio – Centro
+Rede Fácil
+Unidade
+Conveniado - Kadernu's e Cia Ltda
+Endereço
+Rua Doutor João Carlos Machado Nº 541
+Bairro, cidade e UF
+Centro - Arroio do Meio - RS
+Horário de atendimento
+2° à 6° 08h00min às 12h00min e das 13h30min às 17h30min
+
+[RGE]
+Arroio do Tigre – Centro
+Rede Fácil
+Unidade
+Conveniado - Supermercado Mainardi
+Endereço
+Rua Dom Guilherme Muller Nº 847
+Bairro, cidade e UF
+Centro - Arroio do Tigre - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min
+
+[RGE]
+Arvorezinha – Centro
+Rede Fácil
+Unidade
+Panzat Materiais de Construção Ltda
+Endereço
+Rua Luiz João Marin Nº 180
+Bairro, cidade e UF
+Centro - Arvorezinha - RS
+Horário de atendimento
+2ª a 6ª das 13h30min as 17h30min
+
+[RGE]
+Augusto Pestana – Centro
+Rede Fácil
+Unidade
+COMERCIO DE LOTERIAS MILBRADT LTDA/LOTERICA MULTI JOGOS
+Endereço
+Rua São Francisco Nº 354
+Bairro, cidade e UF
+Centro - Augusto Pestana - RS
+Horário de atendimento
+2ª a 5ª das 08h30min as 10h30min
+
+[RGE]
+Aurea – Centro
+Rede Fácil
+Unidade
+ITAMAR RICHWICKI LTDA/ ELETRONICA IDEAL
+Endereço
+Rua Nicolau Copernico Nº 44 Sala 01
+Bairro, cidade e UF
+Centro - Aurea - RS
+Horário de atendimento
+3ª e 4ª das 13h00min as 17h00min
+
+[PTA]
+Avaí – CENTRO
+Rede Fácil
+Unidade
+MERCADO DA CONSTRUÇÃO
+Endereço
+RUA CEL. JUVENCIO SILVA Nº 342
+Bairro, cidade e UF
+CENTRO - Avaí - SP
+CEP
+16.680-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Avanhandava – CENTRO
+Rede Fácil
+Unidade
+AJOCEL
+Endereço
+RUA CAFÉ Nº 700
+Bairro, cidade e UF
+CENTRO - Avanhandava - SP
+CEP
+16.360-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[STA]
+Avaré – Industrial Jurumirim
+Rede Fácil
+Unidade
+SOUSOLDA
+Endereço
+Av. Anapolis Nº 311
+Bairro, cidade e UF
+Industrial Jurumirim - Avaré - SP
+CEP
+18704-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 16h00
+
+[PTA]
+Bady Bassitt – CENTRO
+Rede Fácil
+Unidade
+ESPAÇO GNOSIS
+Endereço
+RUA GASTÃO VIDIGAL Nº 1740
+Bairro, cidade e UF
+CENTRO - Bady Bassitt - SP
+CEP
+15.115-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h e das 13h às 17h
+
+[PTA]
+Balbinos – CENTRO
+Rede Fácil
+Unidade
+SORVETERIA ESTRELA
+Endereço
+RUA XV DE NOVEMBRO Nº 311
+Bairro, cidade e UF
+CENTRO - Balbinos - SP
+CEP
+16.640-000
+Horário de atendimento
+Segunda à Sexta das 10h às 12h
+
+[PTA]
+Balsamo – CENTRO
+Rede Fácil
+Unidade
+DESPACHANTE SÃO JOSÉ
+Endereço
+AV. BRASIL Nº 168
+Bairro, cidade e UF
+CENTRO - Balsamo - SP
+CEP
+15.140-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Barão de Cotegipe – Centro
+Rede Fácil
+Unidade
+VOLTEK COM DE MATERIAIS ELETRICOS LTDA
+Endereço
+Av 21 de Abril, 210, Sala 01
+Bairro, cidade e UF
+Centro - Barão de Cotegipe - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[PTA]
+Barbosa – CENTRO
+Rede Fácil
+Unidade
+MARCELO DE OLIVEIRA DOMINGUES
+Endereço
+RUA SETE DE SETEMBRO Nº 539
+Bairro, cidade e UF
+CENTRO - Barbosa - SP
+CEP
+16.350-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[PTA]
+Bariri – CENTRO
+Rede Fácil
+Unidade
+COMERCIAL PREGON DE MATERIAL ELÉTRICO LTDA EPP
+Endereço
+RUA RODRIGUES ALVES Nº 254
+Bairro, cidade e UF
+CENTRO - Bariri - SP
+CEP
+17250000
+Horário de atendimento
+Segunda a sexta 07:30 as 11:30 e 13:00 as 17:00
+
+[PTA]
+Barra Bonita – Centro
+Rede Fácil
+Unidade
+DOM ESPETO RESTAURANTE E ESPETARIA
+Endereço
+RUA RIO BRANCO N° 147
+Bairro, cidade e UF
+Centro - Barra Bonita - SP
+CEP
+17340-055
+Horário de atendimento
+Segunda à Sexta das 08h00 à 12h00 13:30h às 17h30
+
+[RGE]
+Barra do Guarita – Centro
+Rede Fácil
+Unidade
+Fernando Antonio Vargas Construção - ME/ Construcasa
+Endereço
+Rua Li Tenente Portela Nº 256
+Bairro, cidade e UF
+Centro - Barra do Guarita - RS
+Horário de atendimento
+3ª a 6ª das 13h00min as 15h00min
+
+[STA]
+Barra do Jacaré – Centro
+Rede Fácil
+Unidade
+RA STORE
+Endereço
+Rua Rui Barbosa Nº 52
+Bairro, cidade e UF
+Centro - Barra do Jacaré - SP
+CEP
+86385-000
+Horário de atendimento
+Terça e Quinta das 08h30 às 12h30
+
+[RGE]
+Barra do Quarai
+Rede Fácil
+Unidade
+Loterica Mabel LTDA
+Endereço
+Av Visconde do Rio Branco , 616 - Centro
+Bairro, cidade e UF
+Barra do Quarai - RS
+Horário de atendimento
+3ª e 5ª das 08h00min às 12h00min
+
+[RGE]
+Barra do Rio Azul – Centro
+Rede Fácil
+Unidade
+3A AGROPECUARIA E NEGOCIOS RURAIS EIRELI/ AGROVETERINARIA 3A
+Endereço
+Rua Das Flores Nº 52
+Bairro, cidade e UF
+Centro - Barra do Rio Azul - RS
+Horário de atendimento
+2ª a 5ª das 13h30min as 15h30min
+
+[RGE]
+Barra Funda – Centro
+Rede Fácil
+Unidade
+VANDERLEI ORLANDI & CIA LTDA/ LIVRARIA AQUARELA
+Endereço
+Av. 24 de Março Nº 870
+Bairro, cidade e UF
+Centro - Barra Funda - RS
+Horário de atendimento
+2ª a 5ª das 16h00min as 18h00min
+
+[RGE]
+Barracão – Centro
+Rede Fácil
+Unidade
+Construeletric Mat. Elétrico e Construção
+Endereço
+Rua José Mendes Nº 260 sala 01
+Bairro, cidade e UF
+Centro - Barracão - RS
+Horário de atendimento
+2ª a 6ª das 14h00min as 18h00min
+
+[PTA]
+Barretos – Monte Castelo
+Agência CPFL
+Endereço
+Av. Vinte e Três Nº 515
+Bairro, cidade e UF
+Monte Castelo - Barretos - SP
+CEP
+14.781-343
+Horário de atendimento
+Segunda á Sexta das 08h às 16h
+
+[PTA]
+Barrinha – VILA RECREIO
+Rede Fácil
+Unidade
+SEC SERVIÇOS ADMINISTRATIVOS LTDA
+Endereço
+AVENIDA YOSHIRO TAKAHASI Nº 526 - SALA 2
+Bairro, cidade e UF
+VILA RECREIO - Barrinha - SP
+CEP
+14.860-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h e das 13h às 17h
+
+[RGE]
+Barros Cassal – Centro
+Rede Fácil
+Unidade
+CLEVER ANDERSON DOS SANTOS EIRELI/ CLEVER INSTALACOES
+Endereço
+AV Mauricio Cardoso Nº 1457
+Bairro, cidade e UF
+Centro - Barros Cassal - RS
+Horário de atendimento
+3ª e 5ª das 13h30min as 17h30min
+
+[PTA]
+Batatais – Centro
+Rede Fácil
+Unidade
+PONTO COM INOVE
+Endereço
+Rua Sete de Setembro, Nº 207
+Bairro, cidade e UF
+Centro - Batatais - SP
+CEP
+14300-037
+Horário de atendimento
+Segunda à Sexta das das 08h às 12h e das 13h às 17h
+
+[PTA]
+Bauru – JD. EUROPA
+Agência CPFL
+Endereço
+RUA RUBENS MELLO E SOUZA Nº 03-040
+Bairro, cidade e UF
+JD. EUROPA - Bauru - SP
+CEP
+17.017-383
+Horário de atendimento
+Segunda à Sexta das 08h às 16h
+
+[PTA]
+Bebedouro – Centro
+Rede Fácil
+Unidade
+CONEXÃO ACESSÓRIOS
+Endereço
+Rua Coronel João Manoel Nº 457
+Bairro, cidade e UF
+Centro - Bebedouro - SP
+CEP
+14700-020
+Horário de atendimento
+Segunda à Sexta das 9h ás 17h
+
+[RGE]
+Benjamin Constant do Sul – Centro
+Rede Fácil
+Unidade
+COMERCIO DE MATERIAIS DE CONSTRUCAO TRES LTDA/ COMERCIAL TRES
+Endereço
+Rua Da Matriz Nº 1075
+Bairro, cidade e UF
+Centro - Benjamin Constant do Sul - RS
+Horário de atendimento
+3ª a 6ª das 15h00min as 17h00min
+
+[PTA]
+Bento de Abreu – CENTRO
+Rede Fácil
+Unidade
+BENTO DE ABREU AUTO POSTO LTDA
+Endereço
+RUA ERNESTO SCATENA Nº 35
+Bairro, cidade e UF
+CENTRO - Bento de Abreu - SP
+CEP
+16.790-000
+Horário de atendimento
+Segunda à Sexta das 13h às 15h
+
+[RGE]
+Bento Goncalves – Centro
+Agência RGE
+Endereço
+Rua Saldanha Marinho Nº 765 Sala 6
+Bairro, cidade e UF
+Centro - Bento Goncalves - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min e das 13h00min às 17h00min
+
+[STA]
+Bernardino de Campos – Centro
+Rede Fácil
+Unidade
+PÉ DE MOÇA FASHION
+Endereço
+Av. Coronel Albino Alves Garcia Nº 279-1
+Bairro, cidade e UF
+Centro - Bernardino de Campos - SP
+CEP
+18960-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00
+
+[PTA]
+Bilac – CENTRO
+Rede Fácil
+Unidade
+DESTAK MOVEIS PLANEJADOS
+Endereço
+R: JOSE ALVES DA SILVA Nº 255
+Bairro, cidade e UF
+CENTRO - Bilac - SP
+CEP
+16.210-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Birigui – Guanabara
+Rede Fácil
+Unidade
+ELETRICA E HIDRAULICA GUANABARA
+Endereço
+RUA GUANABARA Nº 245
+Bairro, cidade e UF
+Guanabara - Birigui - SP
+CEP
+16203-030
+Horário de atendimento
+Segunda à Sexta das 08h às 16h
+
+[PTA]
+Boa Esperança do Sul – CENTRO
+Rede Fácil
+Unidade
+MIX PRESENTES
+Endereço
+RUA SETE DE SETEMBRO Nº 273
+Bairro, cidade e UF
+CENTRO - Boa Esperança do Sul - SP
+CEP
+14.930-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Boa Vista do Burica – Centro
+Rede Fácil
+Unidade
+Ferragens Horizonte Ltda
+Endereço
+Av. São José Nº 937
+Bairro, cidade e UF
+Centro - Boa Vista do Burica - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 10h00min e das 14h00min as 16h00min
+
+[RGE]
+Boa Vista do Cadeado – Centro
+Rede Fácil
+Unidade
+Posto do Luizão
+Endereço
+Rua João Raimundo Nº 35
+Bairro, cidade e UF
+Centro - Boa Vista do Cadeado - RS
+Horário de atendimento
+2ª a 5ª das 15h00min as 17h00min
+
+[RGE]
+Boa Vista do Sul – Centro
+Rede Fácil
+Unidade
+Agostini Materiais de Construção LTDA
+Endereço
+Rua da Emancipação Nº 2441
+Bairro, cidade e UF
+Centro - Boa Vista do Sul - RS
+Horário de atendimento
+2ª a 5ª das 08h30min as 10h30min
+
+[PTA]
+Bocaina – JD. SÃO JUDAS
+Rede Fácil
+Unidade
+ROBERTO DONIZETE ANEZIO - ME
+Endereço
+R. JOÃO JURANDIR GIACHINI Nº 40
+Bairro, cidade e UF
+JD. SÃO JUDAS - Bocaina - SP
+CEP
+17.240-000
+Horário de atendimento
+Segunda à Sexta das 08h00 às 12h00
+
+[PTA]
+Bofete – CENTRO
+Rede Fácil
+Unidade
+JULIANE ANTUNES
+Endereço
+RUA VICENTE FERREIRA Nº 70
+Bairro, cidade e UF
+CENTRO - Bofete - SP
+CEP
+18.590-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PIR]
+Boituva – Centro
+Rede Fácil
+Unidade
+PR SERVICOS ADMINISTRATIVOS LTD
+Endereço
+Rua Herminia Primo, Nº 320 - sala 6
+Bairro, cidade e UF
+Centro - Boituva - SP
+CEP
+18550-1035
+Horário de atendimento
+Segunda a Sexta das 08h30 às 16h30
+
+[RGE]
+Bom Jesus – Centro
+Rede Fácil
+Unidade
+BETTO'S LOTERIAS LTDA/ LOTERICA CASA DA SORTE
+Endereço
+Rua Julio de Castilhos Nº 410
+Bairro, cidade e UF
+Centro - Bom Jesus - RS
+Horário de atendimento
+2ª a 6ª das 13h30min às 17h30min
+
+[RGE]
+Bom Princípio – Centro
+Rede Fácil
+Unidade
+ALUSIM ESQUADRIAS LTDA
+Endereço
+Rua Irmão Weibert Nº 144
+Bairro, cidade e UF
+Centro - Bom Princípio - RS
+Horário de atendimento
+2ª a 6ª das 07h00min às 11h00min
+
+[RGE]
+Bom Progresso – Centro
+Rede Fácil
+Unidade
+Milton Luiz Zachow e Cia Ltda
+Endereço
+Av. Castelo Branco Nº 1322
+Bairro, cidade e UF
+Centro - Bom Progresso - RS
+Horário de atendimento
+2ª a 5ª das 09h00min as 11h00min
+
+[RGE]
+Bom Retiro do Sul – Centro
+Rede Fácil
+Unidade
+Conveniado - Lotérica Click da Sorte
+Endereço
+Rua Senador Pinheiro Machado Nº 1581 Sala 01
+Bairro, cidade e UF
+Centro - Bom Retiro do Sul - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min
+
+[PTA]
+Boracéia – CENTRO
+Rede Fácil
+Unidade
+ELÉTRICA FARIA
+Endereço
+R. TERCILIANO SGAVIOLI Nº 570
+Bairro, cidade e UF
+CENTRO - Boracéia - SP
+CEP
+17.270-000
+Horário de atendimento
+Segunda à Sexta das 08h00 às 12h00
+
+[PTA]
+Borebi – CENTRO
+Rede Fácil
+Unidade
+DROGARIA BOREBI
+Endereço
+RUA SETE DE SETEMBRO Nº 566
+Bairro, cidade e UF
+CENTRO - Borebi - SP
+CEP
+18.675-00
+Horário de atendimento
+Segunda à Sexta das 08h às 10h
+
+[PTA]
+Botucatu – Vila São Lucio
+Agência CPFL
+Endereço
+Rua Pinheiro Machado Nº 552
+Bairro, cidade e UF
+Vila São Lucio - Botucatu - SP
+CEP
+18.603-211
+Horário de atendimento
+Segunda à Sexta das 08h às 16h
+
+[RGE]
+Braga – Centro
+Rede Fácil
+Unidade
+Agropecuária Terra Forte
+Endereço
+Rua Humberto de Campos Nº 334 Sala 01
+Bairro, cidade e UF
+Centro - Braga - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 10h00min
+
+[PTA]
+Braúna – CENTRO
+Rede Fácil
+Unidade
+LUCIANA ALVES DE SOUZA TEIXEIRA - ME
+Endereço
+AV. BARÃO DO RIO BRANCO Nº 540
+Bairro, cidade e UF
+CENTRO - Braúna - SP
+CEP
+16.290-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Brejo Alegre – CENTRO
+Rede Fácil
+Unidade
+IDEAL COMERCIO DE MATERIAIS PARA CONSTRUCAO
+Endereço
+RUA JOÃO FERNADES GARCIA Nº 1986
+Bairro, cidade e UF
+CENTRO - Brejo Alegre - SP
+CEP
+16265-000
+Horário de atendimento
+Segunda à Sexta das 13h às 15h
+
+[RGE]
+Brochier – Centro
+Rede Fácil
+Unidade
+DANIEL OSCAR KRUG/ D-LUZ ILUMINACAO E MATERIAIS ELETRICOS
+Endereço
+Rua Irmãos Brochier Nº 350
+Bairro, cidade e UF
+Centro - Brochier - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min
+
+[PTA]
+Brodowski – CENTRO
+Rede Fácil
+Unidade
+VRB INFORMATICA
+Endereço
+RUA GENERAL CARNEIRO Nº 293
+Bairro, cidade e UF
+CENTRO - Brodowski - SP
+CEP
+14.340-970
+Horário de atendimento
+Segunda à Sexta das 09h às 17h
+
+[PTA]
+Brotas – CENTRO
+Rede Fácil
+Unidade
+HMAX EXTINTORES E EPI EIRELI - ME
+Endereço
+AV. RODOLPHO GUIMARÃES Nº 258
+Bairro, cidade e UF
+CENTRO - Brotas - SP
+CEP
+17.380-000
+Horário de atendimento
+Segunda à Sexta das 08h00 às 12h00 e 13h00 ás 17h00
+
+[PTA]
+Buritizal – CENTRO
+Rede Fácil
+Unidade
+LOJA RISQUE E RABISQUE
+Endereço
+RUA RIO DE JANEIRO Nº 303
+Bairro, cidade e UF
+CENTRO - Buritizal - SP
+CEP
+14.570-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Cabrália Paulista – CENTRO
+Rede Fácil
+Unidade
+MADRIFER MATERIAL DE CONSTRUÇÃO
+Endereço
+AV. MARIO AMARAL GURGEL Nº 230
+Bairro, cidade e UF
+CENTRO - Cabrália Paulista - SP
+CEP
+17.480-000
+Horário de atendimento
+Segunda à Sexta das 08h às 10h
+
+[RGE]
+Caçapava do Sul – Centro
+Rede Fácil
+Unidade
+Conveniado - ELETROSSERRAS
+Endereço
+Rua Benjamin Constant Nº 904
+Bairro, cidade e UF
+Centro - Caçapava do Sul - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min e das 13h30min às 17h30min
+
+[RGE]
+Cacequi – Centro
+Rede Fácil
+Unidade
+Conveniado - Imovenda Materiais de Construção
+Endereço
+Rua Senador Salgado Filho Nº 50
+Bairro, cidade e UF
+Centro - Cacequi - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min
+
+[RGE]
+Cachoeira do Sul – Centro
+Agência RGE
+Endereço
+Rua Quinze de Novembro Nº 1045
+Bairro, cidade e UF
+Centro - Cachoeira do Sul - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min e das 13h00min às 17h00min
+
+[RGE]
+Cachoeirinha – Centro
+Agência RGE
+Endereço
+Rua Dona Cecilia Nº 19 Sala 103
+Bairro, cidade e UF
+Centro - Cachoeirinha - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 16h00min
+
+[RGE]
+Cacique Doble – Centro
+Rede Fácil
+Unidade
+Bom Gosto Agropecuária Ltda
+Endereço
+Rua Antonio Luchese Nº 140 Sala 01
+Bairro, cidade e UF
+Centro - Cacique Doble - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[STA]
+Caconde – Centro
+Rede Fácil
+Unidade
+ILLUMINARE ELÉTRICA
+Endereço
+Rua Duque de Caxias Nº 229 B
+Bairro, cidade e UF
+Centro - Caconde - SP
+CEP
+13188-100
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00
+
+[PTA]
+Cafelândia – CENTRO
+Rede Fácil
+Unidade
+PULIMOVEIS - IMOBILIARIA E ADMINISTRACAO DE IMOVEIS LTDA
+Endereço
+Rua Aparecido Dos Santos, 48
+Bairro, cidade e UF
+CENTRO - Cafelândia - SP
+CEP
+16.500-017
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Caiçara – Centro
+Rede Fácil
+Unidade
+Central Móveis
+Endereço
+Rua Dom Pedro I Nº 33
+Bairro, cidade e UF
+Centro - Caiçara - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[PTA]
+Cajobi – CENTRO
+Rede Fácil
+Unidade
+SONIA TEREZINHA FABRO GUARIENTE
+Endereço
+RUA ULISSES DE PAULA MONTEIRO Nº 268
+Bairro, cidade e UF
+CENTRO - Cajobi - SP
+CEP
+15.410-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Cajuru – CENTRO
+Rede Fácil
+Unidade
+ELETRO MACIEL
+Endereço
+RUA CEL. MANOEL CAETANO Nº 118
+Bairro, cidade e UF
+CENTRO - Cajuru - SP
+CEP
+14.240-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h das 13h às 17hr
+
+[RGE]
+Camargo – Centro
+Rede Fácil
+Unidade
+Multicasa Comércio de Mat de Constr Ltda
+Endereço
+Av. Brasil Nº 1062
+Bairro, cidade e UF
+Centro - Camargo - RS
+Horário de atendimento
+2ª a 5ª das 07h30min as 09h30min
+
+[RGE]
+Cambara do Sul – Centro
+Rede Fácil
+Unidade
+RADICAL GAMES E INFORMATICA LTDA
+Endereço
+Rua João Francisco Ritter, Nº 976
+Bairro, cidade e UF
+Centro - Cambara do Sul - RS
+Horário de atendimento
+2ª a 6ª das 09h00min às 11h00min e das 14h00min às 16h00min
+
+[RGE]
+Campestre da serra – Centro
+Rede Fácil
+Unidade
+ZZ Com de Maqu e Defensivos Agricolas Ltda ME/ZZ Agropecuária
+Endereço
+R Aldezir Bardini Nº 135 Sala B
+Bairro, cidade e UF
+Centro - Campestre da serra - RS
+Horário de atendimento
+2ª e 5ª das 13h00min as 17h00min
+
+[RGE]
+Campina das Missões – Centro
+Rede Fácil
+Unidade
+Casa Lotérica Frank & Hass LTDA / Lotérica Ponto da Sorte
+Endereço
+Av. Santa Teresa N° 954, Sala 01
+Bairro, cidade e UF
+Centro - Campina das Missões - RS
+Horário de atendimento
+2ª a 5ª das 09h00min às 11h00min
+
+[PTA]
+Campinas – Centro
+Agência CPFL
+Endereço
+Av. Anchieta Nº 827
+Bairro, cidade e UF
+Centro - Campinas - SP
+CEP
+13.015-101
+Horário de atendimento
+Segunda à Sexta das 8h às 16h
+
+[PTA]
+Campinas – Ouro Verde
+Agência CPFL
+Endereço
+Rua: Armando Fred Renganesch, S/Nº - Agiliza Ouro Verde
+Bairro, cidade e UF
+Ouro Verde - Campinas - SP
+CEP
+13054-000
+Horário de atendimento
+Segunda à Sexta das 8h às 16h
+
+[PTA]
+Campinas – Parque Valença
+Agência CPFL
+Endereço
+Rua Manoel Machado Pereira Nº 902 Agiliza Campo Grande
+Bairro, cidade e UF
+Parque Valença - Campinas - SP
+CEP
+13.058-500
+Horário de atendimento
+Segunda à Sexta das 8h às 16h
+
+[RGE]
+Campinas do Sul – Centro
+Rede Fácil
+Unidade
+Despachante Poletti / Marjana Mara Potrich
+Endereço
+Rua Marquês do Herval, 634 - Sala 2
+Bairro, cidade e UF
+Centro - Campinas do Sul - RS
+Horário de atendimento
+2ª a 6ª das 08h30min as 10h30min e das 13h30min as 15h30min
+
+[RGE]
+Campo Bom – Centro
+Rede Fácil
+Unidade
+Zini Materiais Elétricos
+Endereço
+Av. Brasil Nº 2415
+Bairro, cidade e UF
+Centro - Campo Bom - RS
+Horário de atendimento
+2ª a 6ª das 08:00h às 11h30min e das 13:30h às 18h00min
+
+[PIR]
+Campo Limpo Paulista – Centro
+Rede Fácil
+Unidade
+GFTECH TECNOLOGIA
+Endereço
+Rua Nossa Senhora do Rosário 15
+Bairro, cidade e UF
+Centro - Campo Limpo Paulista - SP
+CEP
+13230-035
+Horário de atendimento
+Segunda a Sexta das 09h00 às 17h00
+
+[PIR]
+Campo Limpo Paulista – Jardim América
+Rede Fácil
+Unidade
+LOJA SALDÃO MEGA BOM
+Endereço
+Rua Adherbal da Costa Moreira, nº 704
+Bairro, cidade e UF
+Jardim América - Campo Limpo Paulista - SP
+CEP
+13231-190
+Horário de atendimento
+Segunda a Sexta das 09h00 às 17h00
+
+[RGE]
+Campo Novo – Centro
+Rede Fácil
+Unidade
+Agropecuária e Pet - Tamara Gonzatto
+Endereço
+Av. Bento Gonçalves Nº 366, Sala 01
+Bairro, cidade e UF
+Centro - Campo Novo - RS
+CEP
+98.570-000
+Horário de atendimento
+2ª a 6ª das 13h30min as 17h30min
+
+[PTA]
+Campos Novos Paulista – CENTRO
+Rede Fácil
+Unidade
+PAPELARIA PAULISTA
+Endereço
+AV. JOSÉ THEODORO DE SOUZA Nº 355
+Bairro, cidade e UF
+CENTRO - Campos Novos Paulista - SP
+CEP
+19.960-000
+Horário de atendimento
+Segunda à Sexta das 09h às 13h
+
+[RGE]
+Candelária – Centro
+Rede Fácil
+Unidade
+Anjo Loterias
+Endereço
+Av. Pereira Rego Nº 1029
+Bairro, cidade e UF
+Centro - Candelária - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min e das 13h30min às 17h30min
+
+[RGE]
+Candido Godói – Centro
+Rede Fácil
+Unidade
+Avenida Construções/Basilio Afonso Kramer-ME
+Endereço
+Av. Pindorama Nº 581 Sala 01
+Bairro, cidade e UF
+Centro - Candido Godói - RS
+Horário de atendimento
+2ª a 5ª das 16h00min as 18h00min
+
+[PTA]
+Cândido Rodrigues – CENTRO
+Rede Fácil
+Unidade
+RESOLV TECNOLOGIA
+Endereço
+RUA SÃO PAULO Nº 381 A
+Bairro, cidade e UF
+CENTRO - Cândido Rodrigues - SP
+CEP
+15.930-000
+Horário de atendimento
+Segunda à Quinta das 09h30 às 11h30
+
+[RGE]
+Canela – Centro
+Rede Fácil
+Unidade
+Lotérica Indiane / Rosane De Castilhos Ltda
+Endereço
+Dona Carlinda N° 627 Sala 102-B
+Bairro, cidade e UF
+Centro - Canela - RS
+Horário de atendimento
+2ª a 6ª das 08h30min as 12h00min e das 13h30min as 18h00min
+
+[STA]
+Canitar – Centro
+Rede Fácil
+Unidade
+DROGARIA SÃO MARCOS
+Endereço
+Rua Antonio Calixto de Oliveira Nº 55 -01
+Bairro, cidade e UF
+Centro - Canitar - SP
+CEP
+18990-412
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00
+
+[RGE]
+Canoas – Igara
+Agência RGE
+Endereço
+AV Boqueirão Nº 1385
+Bairro, cidade e UF
+Igara - Canoas - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 15h00min (SEM FECHAR AO MEIO-DIA)
+
+[RGE]
+Capão Bonito do Sul – Centro
+Rede Fácil
+Unidade
+LOTERICA LOVATO & MELLO LTDA/ PEDROSO LOTERIAS
+Endereço
+Rua Francisco Wegler Nº 55 Sala 1
+Bairro, cidade e UF
+Centro - Capão Bonito do Sul - RS
+Horário de atendimento
+2ª a 5ª das 13h30min as 15h30min
+
+[RGE]
+Capão do Cipó – Centro
+Rede Fácil
+Unidade
+Mercado Recantu´s
+Endereço
+Rua Tancredo Neves Nº 1013 Sala 02
+Bairro, cidade e UF
+Centro - Capão do Cipó - RS
+Horário de atendimento
+2ª e 6ª das 08h00min às 12h00min
+
+[RGE]
+Capela de Santana – Estação Azevedo
+Rede Fácil
+Unidade
+AGROPECUARIA RECANTO NATIVO / MOACIR DA SILVA DE OLIVEIRA E CIA LTDA
+Endereço
+Av. Cel Orestes Lucas Nº 1819
+Bairro, cidade e UF
+Estação Azevedo - Capela de Santana - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min
+
+[PIR]
+Capela do Alto – Centro
+Rede Fácil
+Unidade
+BAZAR E PAPELARIA KIKA
+Endereço
+Rua Cel. Guilherme Francisco Wincler N°145
+Bairro, cidade e UF
+Centro - Capela do Alto - SP
+CEP
+18195-000
+Horário de atendimento
+Segunda a Sexta das 08h30 às 12h30 e das 13h30 às 17h30
+
+[PTA]
+Capivari – CENTRO
+Rede Fácil
+Unidade
+VAZ ENGENHARIA
+Endereço
+RUA BENTO DIAS Nº 896, SALA 02
+Bairro, cidade e UF
+CENTRO - Capivari - SP
+CEP
+13360-000
+Horário de atendimento
+Segunda à Sexta das 08h às 16h
+
+[RGE]
+Carlos Barbosa – Centro
+Rede Fácil
+Unidade
+MRJ Agatti Material Elétrico e Iluminação LTDA
+Endereço
+Rua Elisa Tramontina Nº 760
+Bairro, cidade e UF
+Centro - Carlos Barbosa - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 11h30min e das 13h30min as 18h00min
+
+[RGE]
+Carlos Gomes – Centro
+Rede Fácil
+Unidade
+Agropecuaria Zelinski/Luiz Zelinski
+Endereço
+Av. Padre Estevão Vonsoski Nº 69
+Bairro, cidade e UF
+Centro - Carlos Gomes - RS
+Horário de atendimento
+3ª a 6ª das 15h00min as 17h00min
+
+[STA]
+Casa Branca – Centro
+Rede Fácil
+Unidade
+DANIBENS FINANCIAMENTOS
+Endereço
+Rua Fioravante Cassiolato Nº 133
+Bairro, cidade e UF
+Centro - Casa Branca - SP
+CEP
+13700-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00 e das 13h00 às 17h00
+
+[RGE]
+Casca – Bairro Centro
+Rede Fácil
+Unidade
+New Dark's Informática
+Endereço
+Rua Barão do Rio Branco N° 600 Sala 02
+Bairro, cidade e UF
+Bairro Centro - Casca - RS
+Horário de atendimento
+2° a 6° das 13h30min as 17h30min
+
+[RGE]
+Caseiros – Centro
+Rede Fácil
+Unidade
+LOTERICA BAU DE OURO LTDA
+Endereço
+Rua Irmãs Angélicas Nº 308
+Bairro, cidade e UF
+Centro - Caseiros - RS
+Horário de atendimento
+2ª a 5ª das 08h30min as 10h30min
+
+[PTA]
+Cássia dos Coqueiros – CENTRO
+Rede Fácil
+Unidade
+ELETRO MELO
+Endereço
+RUA CEL NARCISO Nº 100
+Bairro, cidade e UF
+CENTRO - Cássia dos Coqueiros - SP
+CEP
+14.260-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[RGE]
+Catuipe – Centro
+Rede Fácil
+Unidade
+Vinicius Azambuja/Impacto Informatica
+Endereço
+Rua Osório Ribeiro Nardes Nº 96
+Bairro, cidade e UF
+Centro - Catuipe - RS
+Horário de atendimento
+2° a 6° das 08h00min as 12h00min
+
+[RGE]
+Caxias do Sul – Floresta
+Agência RGE
+Endereço
+Rua Domingos Oliva dos Santos Nº 90
+Bairro, cidade e UF
+Floresta - Caxias do Sul - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 16h00min (SEM FECHAR AO MEIO-DIA)
+
+[PTA]
+Cedral – CENTRO
+Rede Fácil
+Unidade
+OSCAR MAT. CONSTRUÇÃO
+Endereço
+RUA EDUARDO ALVES FERREIRA Nº 32 A
+Bairro, cidade e UF
+CENTRO - Cedral - SP
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Centenário – Centro
+Rede Fácil
+Unidade
+Leandro Keller/ Escritório Despachante Centenário
+Endereço
+AV Antonio Mengatti Nº 562 Sala 02
+Bairro, cidade e UF
+Centro - Centenário - RS
+Horário de atendimento
+2ª a 5ª das 15h00min as 17h00min
+
+[STA]
+Cerqueira César – Centro
+Rede Fácil
+Unidade
+T. & Alves Consultoria Imobiliária
+Endereço
+Rua Praça Irmãos Ferreira Nº 97
+Bairro, cidade e UF
+Centro - Cerqueira César - SP
+CEP
+18760-025
+Horário de atendimento
+Segunda à Sexta das 09h00 às 17h00
+
+[RGE]
+Cerro Largo – Centro
+Rede Fácil
+Unidade
+MINIKEL KOHLER & CIA LTDA / FERRAGEM COMETA
+Endereço
+Rua Sete de Setembro Nº 1091
+Bairro, cidade e UF
+Centro - Cerro Largo - RS
+Horário de atendimento
+2ª a 6 das 13h30min as 17h30min
+
+[PTA]
+Charqueada – JARDIM PARISSI
+Rede Fácil
+Unidade
+CENTRO AUTOMOTIVO JE CHARQUEADA LTDA - ME
+Endereço
+RUA AUGUSTO SEMMLER Nº 10
+Bairro, cidade e UF
+JARDIM PARISSI - Charqueada - SP
+CEP
+13.515-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Charrua – Centro
+Rede Fácil
+Unidade
+Supermercado São João Ltda
+Endereço
+Rua Belmiro Góes Nº 334
+Bairro, cidade e UF
+Centro - Charrua - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 10h00min
+
+[STA]
+Chavantes – Centro
+Rede Fácil
+Unidade
+RIO BARROS MATERIAIS PARA CONSTRUÇÃO
+Endereço
+Rua Senador Mello Peixoto Nº 49
+Bairro, cidade e UF
+Centro - Chavantes - SP
+CEP
+18970-000
+Horário de atendimento
+Segunda à Sexta das 13h30 às 17h30
+
+[RGE]
+Chiapeta – Centro
+Rede Fácil
+Unidade
+Movilar Com de Móveis/Comércio de Móveis MZ Ltda
+Endereço
+Av. Ipiranga Nº 1364
+Bairro, cidade e UF
+Centro - Chiapeta - RS
+Horário de atendimento
+2ª a 5ª das 14h00min as 16h00min
+
+[RGE]
+Ciríaco – Centro
+Rede Fácil
+Unidade
+MAGNABOSCO LEAL & STEFFLER LTDA
+Endereço
+Av. 19 de Maio Nº 765
+Bairro, cidade e UF
+Centro - Ciríaco - RS
+Horário de atendimento
+2° das 08h00min às 12h00min e 4° das 13h30min às 17h30min
+
+[PTA]
+Clementina – CENTRO
+Rede Fácil
+Unidade
+DOMINGUES & PANTAROTTO LTDA ME
+Endereço
+RUA BAHIA Nº 86
+Bairro, cidade e UF
+CENTRO - Clementina - SP
+CEP
+16.250-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Colina – CENTRO
+Rede Fácil
+Unidade
+FRECONECT
+Endereço
+AV. RUI BARBOSA Nº 882
+Bairro, cidade e UF
+CENTRO - Colina - SP
+CEP
+14.770-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Colinas – Centro
+Rede Fácil
+Unidade
+Conexão Direta / Conexão Direta Serviços De Apoio Administrativo Ltda
+Endereço
+Rua General Osório N° 251
+Bairro, cidade e UF
+Centro - Colinas - RS
+Horário de atendimento
+3ª e ª das 14h00min às 18h00min
+
+[PTA]
+Colômbia – CENTRO
+Rede Fácil
+Unidade
+ELETRO BABI
+Endereço
+RUA JOSE DA MATA Nº 121
+Bairro, cidade e UF
+CENTRO - Colômbia - SP
+CEP
+14.795-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[RGE]
+Constantina – Centro
+Rede Fácil
+Unidade
+ESCRITORIO CONTABIL RUGERI
+Endereço
+Av. Amandio Araujo Nº 877
+Bairro, cidade e UF
+Centro - Constantina - RS
+Horário de atendimento
+2° a 6° das 08h00min às 12h00min
+
+[RGE]
+Coqueiro Baixo – Centro
+Rede Fácil
+Unidade
+Conveniado - Comercial Conte
+Endereço
+Rua Vicente Manica Nº 20 Sala 02
+Bairro, cidade e UF
+Centro - Coqueiro Baixo - RS
+Horário de atendimento
+2ª e 4ª das 13h30min às 17h30min
+
+[PTA]
+Coroados – CENTRO
+Rede Fácil
+Unidade
+CARLU E LOBO ELETRO E MOVEIS LTDA
+Endereço
+RUA NEWTON PRADO Nº 95
+Bairro, cidade e UF
+CENTRO - Coroados - SP
+CEP
+16.260-000
+Horário de atendimento
+Segunda à Sexta das 13h ás 17h
+
+[RGE]
+Coronel Bicaco – Centro
+Rede Fácil
+Unidade
+Umann & Gemelli Ltda / Farmácia Nova Farma
+Endereço
+Av.Presidente Vargas Nº 1384
+Bairro, cidade e UF
+Centro - Coronel Bicaco - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[RGE]
+Coronel Pilar – Centro
+Rede Fácil
+Unidade
+Escritório Chesini e Furlanetto
+Endereço
+Av.Vinte e Cinco de Julho Nº 365
+Bairro, cidade e UF
+Centro - Coronel Pilar - RS
+Horário de atendimento
+2° a 5° das 13h30min as 15h30min
+
+[PTA]
+Cosmópolis – VILA FONTANA
+Rede Fácil
+Unidade
+CAVAGNINI E CIA LTDA
+Endereço
+RUA CAMPINAS Nº 1027
+Bairro, cidade e UF
+VILA FONTANA - Cosmópolis - SP
+CEP
+13150-572
+Horário de atendimento
+Segunda à Sexta das 08h às 12h e das 13h às 17h
+
+[RGE]
+Cotiporã – Centro
+Rede Fácil
+Unidade
+Agropecuária Cotipora Ltda. A.A.Bianchi
+Endereço
+Av. Silveira Martins Nº 173
+Bairro, cidade e UF
+Centro - Cotiporã - RS
+Horário de atendimento
+2ª a 5ª das 15h00min as 17h00min
+
+[RGE]
+Coxilha – Centro
+Rede Fácil
+Unidade
+Neumeister & Calgaroto LTDA -ME/Lotérica Estrela da Sorte
+Endereço
+Av. Fioravante Franciosi Nº 110 Loja 01
+Bairro, cidade e UF
+Centro - Coxilha - RS
+Horário de atendimento
+2ª a 5ª das 14h30min às 16h30min
+
+[PTA]
+Cravinhos – NOVA CRAVINHOS
+Rede Fácil
+Unidade
+PAULIM - MATERIAIS PARA CONSTRUÇÃO
+Endereço
+AV. PEDRO DUARTE AMOROSO Nº 1560
+Bairro, cidade e UF
+NOVA CRAVINHOS - Cravinhos - SP
+CEP
+14140-000
+Horário de atendimento
+Segunda á Sexta das 08h às 12h e das 13h às 17h
+
+[RGE]
+Crissiumal – Centro
+Rede Fácil
+Unidade
+Schmid Mat de Const Ltda
+Endereço
+Rua XV de Novembro Nº 499
+Bairro, cidade e UF
+Centro - Crissiumal - RS
+Horário de atendimento
+2ª a 6ª das 13h30min as 17h30min
+
+[PTA]
+Cristais Paulista – CENTRO
+Rede Fácil
+Unidade
+CRISFRAN SHOPPING DA CONSTRUÇÃO
+Endereço
+AV. ANTONIO PRADO Nº 2240
+Bairro, cidade e UF
+CENTRO - Cristais Paulista - SP
+CEP
+14.460-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Cruz Alta – Centro
+Rede Fácil
+Unidade
+ELETROGEL LTDA
+Endereço
+Rua Pinheiro Machado Nº 1175
+Bairro, cidade e UF
+Centro - Cruz Alta - RS
+Horário de atendimento
+2ª a 6ª das 08h30min as 16h30min (SEM FECHAR AO MEIO-DIA)
+
+[RGE]
+Cruzaltense – Centro
+Rede Fácil
+Unidade
+Comercial Fontana
+Endereço
+Av. Pedro Alvares Cabral Nº 397 Sala 02
+Bairro, cidade e UF
+Centro - Cruzaltense - RS
+Horário de atendimento
+3ª a 6ª das 08h00min as 10h00min
+
+[RGE]
+Cruzeiro do Sul – Centro
+Rede Fácil
+Unidade
+LOTERICA 5 ESTRELAS LTDA
+Endereço
+Rua General Neto Nº 345 Sala 01
+Bairro, cidade e UF
+Centro - Cruzeiro do Sul - RS
+Horário de atendimento
+2ª a 6ª das 13h30min às 17h30min
+
+[PIR]
+Cubatão – Casqueiro
+Rede Fácil
+Unidade
+DEPÓSITO MESSIAS
+Endereço
+Rua São Pedro Nº 240
+Bairro, cidade e UF
+Casqueiro - Cubatão - SP
+CEP
+11533-020
+Horário de atendimento
+Segunda a Sexta das 08h00 às 16h00
+
+[PIR]
+Cubatão – Centro
+Rede Fácil
+Unidade
+SOARES E SOARES CONSULTORIA
+Endereço
+Rua São Jose Nº 240
+Bairro, cidade e UF
+Centro - Cubatão - SP
+CEP
+11500-030
+Horário de atendimento
+Segunda a Sexta das 08h00 às 16h00
+
+[RGE]
+David Canabarro – Centro
+Rede Fácil
+Unidade
+BERTUZZI MATERIAIS PARA CONSTRUCAO
+Endereço
+Rua Ernesto Rissato Nº 240
+Bairro, cidade e UF
+Centro - David Canabarro - RS
+Horário de atendimento
+2ª a 5ª das 16h00min as 18h00min
+
+[RGE]
+Derrubadas – Centro
+Rede Fácil
+Unidade
+Cayck Jose Gonçalves Haack/ Lotérica Yucumã
+Endereço
+Av. Pelotas Nº 567
+Bairro, cidade e UF
+Centro - Derrubadas - RS
+Horário de atendimento
+2ª a 5ª das 14h00min as 16h00min
+
+[PTA]
+Descalvado – CENTRO
+Rede Fácil
+Unidade
+ECOPOW
+Endereço
+AV. CEL. RAFAEL TOBIAS Nº 701
+Bairro, cidade e UF
+CENTRO - Descalvado - SP
+CEP
+13.690-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h e das 13h às 17h
+
+[RGE]
+Dezesseis de Novembro – Centro
+Rede Fácil
+Unidade
+Teresia Lucena Hilgert/RECANTO DA SORTE
+Endereço
+Av. Independência Nº 892
+Bairro, cidade e UF
+Centro - Dezesseis de Novembro - RS
+Horário de atendimento
+3ª a 6ª das 16h00min as 18h00min
+
+[RGE]
+Dilermando de Aguiar – Centro
+Rede Fácil
+Unidade
+DICALBA / BELONI MARIO BAYER EIRELI
+Endereço
+Av. Rocha Vieira Nº 597
+Bairro, cidade e UF
+Centro - Dilermando de Aguiar - RS
+Horário de atendimento
+2ª e 4ª das 08h00min às 12h00min
+
+[STA]
+Divinolândia – Centro
+Rede Fácil
+Unidade
+CLAUDEIR LOPES
+Endereço
+Rua Lourival Medeiros, Nº 344
+Bairro, cidade e UF
+Centro - Divinolândia - SP
+CEP
+13780-101
+Horário de atendimento
+Segunda à Sexta das 08h00 às 12h00 e das 13h00 às 17h30
+
+[PTA]
+Dobrada – CENTRO
+Rede Fácil
+Unidade
+C F C BOM PILOTO
+Endereço
+RUA BATISTA BARBIERI Nº 1259
+Bairro, cidade e UF
+CENTRO - Dobrada - SP
+CEP
+15.980-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Dois Córregos – CENTRO
+Rede Fácil
+Unidade
+ESCRITÒRIO ESCOSERGE
+Endereço
+AV. DOM PEDRO I Nº 747
+Bairro, cidade e UF
+CENTRO - Dois Córregos - SP
+CEP
+17.300-000
+Horário de atendimento
+Segunda à Sexta das 08h30 ás 13h00 dás 14h às 17h30
+
+[RGE]
+Dois Irmãos – Floresta
+Rede Fácil
+Unidade
+CENTRAL DO INSTALADOR LTDA
+Endereço
+Av Irineu Becker Nº 625 Sala 01
+Bairro, cidade e UF
+Floresta - Dois Irmãos - RS
+Horário de atendimento
+2ª a 6ª das 07h00 às 11h00min e das 13h00min às 17h00min
+
+[RGE]
+Dois Irmaos das Missoes – Centro
+Rede Fácil
+Unidade
+Lotérica Confiança
+Endereço
+Rua Floraci Lima do Amaral Nº 31
+Bairro, cidade e UF
+Centro - Dois Irmaos das Missoes - RS
+Horário de atendimento
+2ª a 5ª das 15h00min as 17h00min
+
+[RGE]
+Dois Lajeados – Centro
+Rede Fácil
+Unidade
+CONSTRUTORA POSSAMAI
+Endereço
+Rua João Ribeiro Nº 189
+Bairro, cidade e UF
+Centro - Dois Lajeados - RS
+Horário de atendimento
+2ª a 5ª das 14h00min as 16h00min
+
+[PTA]
+Dourado – JD. PAULISTA
+Rede Fácil
+Unidade
+GERALDO, INSTALACOES ELETRICAS E COM. LTDA - EPP
+Endereço
+AV. DA SAUDADE Nº 95
+Bairro, cidade e UF
+JD. PAULISTA - Dourado - SP
+CEP
+13.590-000
+Horário de atendimento
+Segunda à Sexta das 08h00 às 12h00
+
+[RGE]
+Doutor Mauricio Cardoso – Centro
+Rede Fácil
+Unidade
+LOTERIA PAWLOWSKI LTDA
+Endereço
+Av. Getulio Vargas Nº 1166, Sala 1
+Bairro, cidade e UF
+Centro - Doutor Mauricio Cardoso - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[RGE]
+Doutor Ricardo – Centro
+Rede Fácil
+Unidade
+Supermercado Ricardense LTDA
+Endereço
+Rod RS 332, N° 3680, Km 21, Sala 01
+Bairro, cidade e UF
+Centro - Doutor Ricardo - RS
+Horário de atendimento
+2ª e 4ª das 13h30min às 17h30min
+
+[PTA]
+Duartina – CENTRO
+Rede Fácil
+Unidade
+SERVILUZ
+Endereço
+PRAÇA SALOMÃO SABBAG Nº 40 RODOVIARIA DUARTINA
+Bairro, cidade e UF
+CENTRO - Duartina - SP
+CEP
+17.470-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Dumont – CENTRO
+Rede Fácil
+Unidade
+M3 NET FIBRA
+Endereço
+AV. VINTE E UM DE MARÇO Nº 2097
+Bairro, cidade e UF
+CENTRO - Dumont - SP
+CEP
+14.120-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Elias Fausto – CENTRO
+Rede Fácil
+Unidade
+IRMÃO LISBOA INSTALAÇÃO ELÉTRICA LTDA ME
+Endereço
+RUA 15 NOVEMBRO Nº 73 A
+Bairro, cidade e UF
+CENTRO - Elias Fausto - SP
+CEP
+13.350-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Embaúba – CENTRO
+Rede Fácil
+Unidade
+DROGARIA SÃO JUDAS TADEU
+Endereço
+RUA BALBINO RODRIGUES COELHO Nº 513
+Bairro, cidade e UF
+CENTRO - Embaúba - SP
+CEP
+15.425-000
+Horário de atendimento
+Segunda à Sexta das 08h às 10h
+
+[RGE]
+Encantado – Centro
+Rede Fácil
+Unidade
+MUCELIN DI DOMENICO APOIO ADMINISTRATIVO LTDA
+Endereço
+Rua Sete de Setembro N° 590, Loja 201
+Bairro, cidade e UF
+Centro - Encantado - RS
+Horário de atendimento
+2ª a 6ª das 07h30h as 12h00h e das 13h00h às 16h30h
+
+[RGE]
+Engenho Velho – Centro
+Rede Fácil
+Unidade
+Jobar Materiais de Construção/Remontti & Remontti Ltda
+Endereço
+Rua Mansueto Valandro Nº 105
+Bairro, cidade e UF
+Centro - Engenho Velho - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 10h00min
+
+[RGE]
+Entre Ijuís – Centro
+Rede Fácil
+Unidade
+Everson Friske / Loja Destake
+Endereço
+Rua Integração Nº 595
+Bairro, cidade e UF
+Centro - Entre Ijuís - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[RGE]
+Entre Rios do Sul – Centro
+Rede Fácil
+Unidade
+Alexander Conti - ME/ AC Infotec
+Endereço
+Avenida Danilo Arlindo Lorenzi Nº 442
+Bairro, cidade e UF
+Centro - Entre Rios do Sul - RS
+Horário de atendimento
+3ª a 6ª das 10h00min as 12h00min
+
+[RGE]
+Erebango – Centro
+Rede Fácil
+Unidade
+Lotérica Erebango LTDA - ME
+Endereço
+Av Ouro Verde Nº 380
+Bairro, cidade e UF
+Centro - Erebango - RS
+Horário de atendimento
+3ª a 6ª das 08h30min as 10h30min
+
+[RGE]
+Erechim – Parque Lívia
+Agência RGE
+Endereço
+Rua Palmiro Tosseto Nº 89
+Bairro, cidade e UF
+Parque Lívia - Erechim - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min e das 13h00min às 17h00min
+
+[RGE]
+Ernestina – Centro
+Rede Fácil
+Unidade
+Voigt Escritório de Serviços LTDA - ME
+Endereço
+Rua Julio dos Santos Nº 385 Sala 03
+Bairro, cidade e UF
+Centro - Ernestina - RS
+Horário de atendimento
+2ª a 5ª das 15h00min as 17h00min
+
+[RGE]
+Erval Grande – Centro
+Rede Fácil
+Unidade
+MAXPLAN MATERIAIS DE CONSTRUÇÃO LTDA
+Endereço
+Rua Do Agricultor, nº 110
+Bairro, cidade e UF
+Centro - Erval Grande - RS
+Horário de atendimento
+2ª a 6ª das 07h30min às 11h30min
+
+[RGE]
+Erval Seco – Centro
+Rede Fácil
+Unidade
+BULEGON MATERIAIS DE CONSTRUCAO
+Endereço
+Av. Hermann Mayer Nº 706
+Bairro, cidade e UF
+Centro - Erval Seco - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[RGE]
+Esmeralda – Centro
+Rede Fácil
+Unidade
+FACHINI E KRAMER LTDA/ LOTERICA ESMERALDA
+Endereço
+Av. Presidente Castelo Branco Nº 1252 Sala 01
+Bairro, cidade e UF
+Centro - Esmeralda - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 10h00min
+
+[RGE]
+Esperanca do Sul – Centro
+Rede Fácil
+Unidade
+LOTERICA ESPERANCA DO SUL LTDA/ LOTERICA TENTACAO
+Endereço
+Av. Rio Branco Nº 1375 Sala 01
+Bairro, cidade e UF
+Centro - Esperanca do Sul - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 09h00min e das 13h30min as 14h30min
+
+[PTA]
+Espírito Santo do Pinhal – LARGO SÃO JOÃO
+Rede Fácil
+Unidade
+LUMEN MATERIAIS ELETRICOS
+Endereço
+PRAÇA LARGO SÃO JOÃO Nº 23
+Bairro, cidade e UF
+LARGO SÃO JOÃO - Espírito Santo do Pinhal - SP
+CEP
+13990-000
+Horário de atendimento
+Segunda à Sexta das 07:30h ás 11:30h e das 13h às 17h
+
+[STA]
+Espírito Santo do Turvo – Centro
+Rede Fácil
+Unidade
+ELÉTRICA CARTOLA
+Endereço
+Rua João Dias Junior Nº 3-72
+Bairro, cidade e UF
+Centro - Espírito Santo do Turvo - SP
+CEP
+18935-009
+Horário de atendimento
+Segunda a Sexta das 08h00 as 12h00
+
+[RGE]
+Espumoso – Bairro Centro
+Rede Fácil
+Unidade
+SANDRA MARA HUNING E CIA LTDA/ FOTO MULTICORES
+Endereço
+Rua Pedro Luiz Fassioni Nº 79 Sala 01
+Bairro, cidade e UF
+Bairro Centro - Espumoso - RS
+Horário de atendimento
+2ª a 6ª das 14h00min as 18h00min
+
+[RGE]
+Estação – Centro
+Rede Fácil
+Unidade
+Eletrontec Eireli ME
+Endereço
+Av. Lido Tagliari Nº 655
+Bairro, cidade e UF
+Centro - Estação - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[RGE]
+Estância Velha – Centro
+Rede Fácil
+Unidade
+Conveniado - Comércio e Ferragens Estância Ltda
+Endereço
+Rua Portão Nº 556
+Bairro, cidade e UF
+Centro - Estância Velha - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 11h30min e das 13h30min às 18h00min
+
+[RGE]
+Esteio – Centro
+Rede Fácil
+Unidade
+Net House Informatica Ltda
+Endereço
+Rua Padre Claret, N° 1127, Sala 07
+Bairro, cidade e UF
+Centro - Esteio - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 16h00min (SEM FECHAR AO MEIO DIA)
+
+[RGE]
+Estrela – Centro
+Rede Fácil
+Unidade
+Agro Tudo Agropecuária e Mat. de Construção LTDA
+Endereço
+Rua Ernesto Alves, Nº 378
+Bairro, cidade e UF
+Centro - Estrela - RS
+Horário de atendimento
+2ª a 6ª das 08h30 às 12h00min e das 13h30min às 18h00min
+
+[RGE]
+Eugenio de Castro – Centro
+Rede Fácil
+Unidade
+Lanir de Oliveira Schneider/Rilu Modas
+Endereço
+Rua Leopoldo Durks Nº 1184
+Bairro, cidade e UF
+Centro - Eugenio de Castro - RS
+Horário de atendimento
+2ª a 5ª das 08h30min as 10h30min
+
+[RGE]
+Fagundes Varela – Centro
+Rede Fácil
+Unidade
+Construtec Material de Construção Ltda/Construtec
+Endereço
+Rua Angelo Monaco Nº 216
+Bairro, cidade e UF
+Centro - Fagundes Varela - RS
+Horário de atendimento
+2ª a 5ª das 15h30min as 17h30min
+
+[RGE]
+Farroupilha – Centro
+Agência RGE
+Endereço
+Rua Mal. Floriano Peixoto Nº 145
+Bairro, cidade e UF
+Centro - Farroupilha - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min e 13h00min às 17h00min
+
+[RGE]
+Faxinalzinho – Centro
+Rede Fácil
+Unidade
+LOJA SARTORI / COMÉRCIO DE MÓVEIS E MATERIAIS DE CONSTRUÇÃO ZORTEA EIRELI
+Endereço
+Av. Lido Armando Oltramari Nº 1052
+Bairro, cidade e UF
+Centro - Faxinalzinho - RS
+Horário de atendimento
+2ª a 5ª das 10h00min as 12h00min
+
+[RGE]
+Fazenda Vila Nova – Centro
+Rede Fácil
+Unidade
+Conveniado - José Blomker de Souza Materiais de Construção e Ar Condicionado
+Endereço
+BR 386 Km 368 Nº 1930
+Bairro, cidade e UF
+Centro - Fazenda Vila Nova - RS
+Horário de atendimento
+2ª e 4ª das 08h00min às 12h00min
+
+[RGE]
+Feliz – Centro
+Rede Fácil
+Unidade
+Banca Brasil / Ewerling e Cia Ltda
+Endereço
+Av. Mauricio Cardoso Nº 301 Sala 101 e 102
+Bairro, cidade e UF
+Centro - Feliz - RS
+Horário de atendimento
+2ª a 6ª das 08h30min às 12h30min
+
+[PTA]
+Fernando Prestes – CENTRO
+Rede Fácil
+Unidade
+INNOVAR IMOBILIÁRIA
+Endereço
+RUA JOSÉ AGUSTONI Nº 1011
+Bairro, cidade e UF
+CENTRO - Fernando Prestes - SP
+CEP
+15.940-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[PTA]
+Fernão – CENTRO
+Rede Fácil
+Unidade
+LANCHONETE KEROMAIS
+Endereço
+RUA ANTONIO CABETTE Nº 260
+Bairro, cidade e UF
+CENTRO - Fernão - SP
+CEP
+17.455-000
+Horário de atendimento
+Segunda à Sexta das 08h às 10h
+
+[RGE]
+Flores da Cunha – Centro
+Rede Fácil
+Unidade
+Comercial de Alimento Fontana
+Endereço
+Rua Dr. Montaury N° 1265
+Bairro, cidade e UF
+Centro - Flores da Cunha - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min e das 13h30min as 17h30min
+
+[RGE]
+Formigueiro – Centro
+Rede Fácil
+Unidade
+VIDRACARIA CRISTAL FORT
+Endereço
+Rua Armando Trojahn Nº 198
+Bairro, cidade e UF
+Centro - Formigueiro - RS
+Horário de atendimento
+2ª a 6ª das 13h30min às 17h30min
+
+[RGE]
+Fortaleza dos Valos – Centro
+Rede Fácil
+Unidade
+Inovar Produtos Agricola Ltda
+Endereço
+Av. Geronimo Stefanello Nº 323 Anexo A
+Bairro, cidade e UF
+Centro - Fortaleza dos Valos - RS
+Horário de atendimento
+2ª a 5ª das 09h00min as 11h00min
+
+[PTA]
+Franca – Cidade Nova
+Agência CPFL
+Endereço
+Av. Presidente Vargas Nº 2215
+Bairro, cidade e UF
+Cidade Nova - Franca - SP
+CEP
+14.409-055
+Horário de atendimento
+Segunda à Sexta das 08h às 16h
+
+[RGE]
+Frederico Westhalen – Bairro Santo Inácio
+Rede Fácil
+Unidade
+Sidnei Jovane Brondani/ Ilumina Projetos e Construções Elétricos
+Endereço
+Rua Venceslau Bras Nº 207 Sala A
+Bairro, cidade e UF
+Bairro Santo Inácio - Frederico Westhalen - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min e das 13h30min as 17h30min
+
+[PTA]
+Gabriel Monteiro – CENTRO
+Rede Fácil
+Unidade
+BAZAR E CONFECÇÕES SÃO JUDAS TADEU
+Endereço
+RUA JOAQUIM MANOEL PIRES Nº 302
+Bairro, cidade e UF
+CENTRO - Gabriel Monteiro - SP
+CEP
+16.220-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[PTA]
+Gália – CENTRO
+Rede Fácil
+Unidade
+CONSTRUAKI MATERIAIS DE CONSTRUÇÃO
+Endereço
+RUA MARTINIANO INACIO GONÇALVES Nº 894
+Bairro, cidade e UF
+CENTRO - Gália - SP
+CEP
+17.450-000
+Horário de atendimento
+Segunda à Sexta das 08h30 às 12h30
+
+[PTA]
+Garça – CENTRO
+Rede Fácil
+Unidade
+JM GARÇA
+Endereço
+RUA SARGENTO WILSON ABEL DE OLIVEIRA, Nº 487 B
+Bairro, cidade e UF
+CENTRO - Garça - SP
+CEP
+17.400-000
+Horário de atendimento
+Segunda à Sexta das 08h ás 12h e das 13h às 17h
+
+[RGE]
+Garibaldi – Centro
+Rede Fácil
+Unidade
+Agatti / Agatti Bazar e Material Eletrico e Iluminação LTDA
+Endereço
+Rua Travessa Raul Cisiloto Nº 54
+Bairro, cidade e UF
+Centro - Garibaldi - RS
+Horário de atendimento
+2ª a 6ª das 08h30min às 11h30min e das 13h30min às 18h30min
+
+[RGE]
+Garruchos – Centro
+Rede Fácil
+Unidade
+MANIA DA SORTE / MM CAPELETTI LTDA
+Endereço
+Rua Zigmundo Jose Ruzicki N° 1
+Bairro, cidade e UF
+Centro - Garruchos - RS
+Horário de atendimento
+2ª e 4ª das 08h00min às 12h00min
+
+[RGE]
+Gaurama – Centro
+Rede Fácil
+Unidade
+Cegama Modas / Cegama Com de Calçados e Confecções Ltda
+Endereço
+Rua José Bonifácio Nº 56
+Bairro, cidade e UF
+Centro - Gaurama - RS
+Horário de atendimento
+2ª a 6ª das 13h30min as 17h30min
+
+[PTA]
+Gavião Peixoto – CENTRO
+Rede Fácil
+Unidade
+J.J.2 - SERVIÇOS ADMINISTRATIVOS LTDA
+Endereço
+Alameda GULLA, nº 104
+Bairro, cidade e UF
+CENTRO - Gavião Peixoto - SP
+CEP
+14.813-000
+Horário de atendimento
+Segunda à Sexta das 13H30s às 17:30hs
+
+[RGE]
+General Câmara – Centro
+Rede Fácil
+Unidade
+LQ INFORMATICA E SERVICOS LTDA
+Endereço
+Rua Quatro de Maio Nº 65, Sala 02
+Bairro, cidade e UF
+Centro - General Câmara - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min
+
+[RGE]
+Gentil – Centro
+Rede Fácil
+Unidade
+Botezine Turismo LTDA - ME
+Endereço
+Rua Bela Vista esquina com Rua da Fonte, 117 Nº S/N
+Bairro, cidade e UF
+Centro - Gentil - RS
+Horário de atendimento
+2ª a 5ª das 10h00min as 12h00min
+
+[PTA]
+Getulina – CENTRO
+Rede Fácil
+Unidade
+ELETRO SAT
+Endereço
+RUA D. PEDRO II Nº 670
+Bairro, cidade e UF
+CENTRO - Getulina - SP
+CEP
+16.450-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Getulio Vargas – Centro
+Rede Fácil
+Unidade
+Atual Refrigeração e Climatização Ltda
+Endereço
+Av Borges De Medeiros N° 531
+Bairro, cidade e UF
+Centro - Getulio Vargas - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[RGE]
+Girua – Centro
+Rede Fácil
+Unidade
+Egon Jorge Krause Cia Ltda
+Endereço
+Rua Bento Gonçalves Nº 820
+Bairro, cidade e UF
+Centro - Girua - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[PTA]
+Glicério – CENTRO
+Rede Fácil
+Unidade
+JAIRO MATERIAIS PARA CONSTRUÇÃO
+Endereço
+RUA IZABEL ALMENDRO LIRIA Nº 188
+Bairro, cidade e UF
+CENTRO - Glicério - SP
+CEP
+16.270-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Glorinha – Centro
+Rede Fácil
+Unidade
+FLAVIO SOARES CONTABILIDADE LTDA
+Endereço
+AV DR. Pompilio Gomes Sobrinho Nº 22965 Sala 01
+Bairro, cidade e UF
+Centro - Glorinha - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[RGE]
+Gramado – Centro
+Agência RGE
+Endereço
+Avenida Borges de Medeiros Nº 3443 Sala 2
+Bairro, cidade e UF
+Centro - Gramado - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min e 13h00min às 17h00min
+
+[RGE]
+Gravataí – Centro
+Agência RGE
+Endereço
+Av. Dorival Cândido Luz de Oliveira Nº 550
+Bairro, cidade e UF
+Centro - Gravataí - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 16h00min
+
+[RGE]
+Guabiju – Centro
+Rede Fácil
+Unidade
+Rc Bar e Minimercado Ltda
+Endereço
+Rua Jose Ectore Ruffatto Nº 155
+Bairro, cidade e UF
+Centro - Guabiju - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 10h00min
+
+[PTA]
+Guaiçara – CENTRO
+Rede Fácil
+Unidade
+LOJA EMPORIO MARTINS
+Endereço
+R FAUSTO LONGO BAPTISTA PEREIRA Nº 959
+Bairro, cidade e UF
+CENTRO - Guaiçara - SP
+CEP
+16.430-023
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[PTA]
+Guaimbê – CENTRO
+Rede Fácil
+Unidade
+RR E R SAKANAKA CONFECCOES LTDA
+Endereço
+RUA MARECHAL DEODORO Nº 540
+Bairro, cidade e UF
+CENTRO - Guaimbê - SP
+CEP
+16.480-013
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Guaíra – CENTRO
+Rede Fácil
+Unidade
+TOKEN INFORMÁTICA EIRELI
+Endereço
+RUA OITO Nº 949
+Bairro, cidade e UF
+CENTRO - Guaíra - SP
+CEP
+14790000
+Horário de atendimento
+Segunda à sexta 08h as 12h e das 13h as 17h
+
+[PTA]
+Guapiaçu – Centro
+Rede Fácil
+Endereço
+R. da Liberdade Nº 674
+Bairro, cidade e UF
+Centro - Guapiaçu - SP
+CEP
+15110-000
+Horário de atendimento
+Segunda à sexta 08h as 12h e das 13h as 17h
+
+[RGE]
+Guaporé – Santo André
+Rede Fácil
+Unidade
+AS Soluções Elétricas E Tecnológicas
+Endereço
+AV Silvio Sanson, 2269, Sala 2
+Bairro, cidade e UF
+Santo André - Guaporé - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 11h50min e das 13h30min às 17h40min
+
+[PTA]
+Guará – CENTRO
+Rede Fácil
+Unidade
+ECO POWER GUARÁ
+Endereço
+PÇA 9 DE JULHO Nº 160
+Bairro, cidade e UF
+CENTRO - Guará - SP
+CEP
+14580-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Guaraci – CENTRO
+Rede Fácil
+Unidade
+SERVI TUDO TÁ
+Endereço
+RUA CASEMIRO CESAR Nº 338
+Bairro, cidade e UF
+CENTRO - Guaraci - SP
+CEP
+15.420-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Guarani das Missões – Centro
+Rede Fácil
+Unidade
+MINIKEL KOHLER & CIA LTDA / FERRAGEM COMETA
+Endereço
+Rua São Nicolau Nº 432 Sala 01
+Bairro, cidade e UF
+Centro - Guarani das Missões - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[PTA]
+Guarantã – CENTRO
+Rede Fácil
+Unidade
+ALINE FERREIRA MOLINA - ME
+Endereço
+AV. BRASIL Nº 272
+Bairro, cidade e UF
+CENTRO - Guarantã - SP
+CEP
+16.570-000
+Horário de atendimento
+Segunda a sexta das 13:00 às 17:00
+
+[PTA]
+Guararapes – Jardim Copacabana
+Rede Fácil
+Unidade
+Pet Center Copacabana
+Endereço
+Rua Stelio Machado Loureiro, 342
+Bairro, cidade e UF
+Jardim Copacabana - Guararapes - SP
+CEP
+16702-012
+Horário de atendimento
+Segunda á Sexta das 08h às 12h e das 13h às 17h
+
+[STA]
+Guareí – Centro
+Rede Fácil
+Unidade
+METTA ENGENHARIA - RENATA
+Endereço
+AV Adalberto Rocha Nº 799
+Bairro, cidade e UF
+Centro - Guareí - SP
+CEP
+18.250-029
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00
+
+[PTA]
+Guariba – CENTRO
+Rede Fácil
+Unidade
+JEDER BETHSAIDA BARBOSA
+Endereço
+AV. SAGRADO CORAÇÃO DE JESUS N° 85 SALA 3
+Bairro, cidade e UF
+CENTRO - Guariba - SP
+CEP
+14840-061
+Horário de atendimento
+Segunda à sexta das 08h às 12h e das 13h às 17h
+
+[PIR]
+Guarujá – Sítio Paecara (Vicente de Carvalho)
+Rede Fácil
+Unidade
+JB MATERIAIS PARA CONSTRUÇÃO
+Endereço
+Rua Joana de Menezes Faro, N° 644
+Bairro, cidade e UF
+Sítio Paecara (Vicente de Carvalho) - Guarujá - SP
+CEP
+11462-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00 e das 13h00 às 17h00
+
+[PTA]
+Guatapara – NOVA GUATAPARA
+Rede Fácil
+Unidade
+DENIS FERNANDO CARRILE ELETRICOS - ME
+Endereço
+RUA JOSE APARECIDO MARTINS DA CRUZ Nº 95
+Bairro, cidade e UF
+NOVA GUATAPARA - Guatapara - SP
+CEP
+14.115-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Harmonia – Centro
+Rede Fácil
+Unidade
+ENERGY TCHE - MANUTENCAO E INSTALACAO DE ENERGIA SOLAR E COMERCIO DE MATERIAS ELETRICOS LTDA
+Endereço
+Rua Vinte e Cinco de Julho Nº 744
+Bairro, cidade e UF
+Centro - Harmonia - RS
+Horário de atendimento
+2ª a 6ª das 13h00 às 17h00min
+
+[PTA]
+Herculândia – CENTRO
+Rede Fácil
+Unidade
+MAYSA ADRIANA GORDO GANDOLFI - ME
+Endereço
+AV. SÃO PAULO Nº 238
+Bairro, cidade e UF
+CENTRO - Herculândia - SP
+CEP
+17.650-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Herveiras – Centro
+Rede Fácil
+Unidade
+Conveniado - Neitzke e Cia Ltda (filial)
+Endereço
+Rua Germano Winck Nº 614
+Bairro, cidade e UF
+Centro - Herveiras - RS
+Horário de atendimento
+2ª e 4ª das 08h00min às 12h00min
+
+[RGE]
+Horizontina – Centro
+Rede Fácil
+Unidade
+Ligaluz Mat Elet Hidr Ltda
+Endereço
+Rua Uruguai Nº 1634 Sala 02
+Bairro, cidade e UF
+Centro - Horizontina - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 10h00min e das 14h00min as 16h00min
+
+[PTA]
+Hortolândia – Parque Res. Maria de Lourdes
+Agência CPFL
+Endereço
+Rua Ouro Preto Nº 56
+Bairro, cidade e UF
+Parque Res. Maria de Lourdes - Hortolândia - SP
+CEP
+13.186-442
+Horário de atendimento
+Segunda à Sexta das 08:00hs às 16:00hs
+
+[RGE]
+Humaita – Centro
+Rede Fácil
+Unidade
+Sergio Jose Flach - EPP/ Flach Materiais de Construção
+Endereço
+Av. João Pessoa Nº 641
+Bairro, cidade e UF
+Centro - Humaita - RS
+Horário de atendimento
+2ª a 6ª das 09h00min as 11h00min e das 15h00min as 17h00min
+
+[PTA]
+Iacanga – CENTRO
+Rede Fácil
+Unidade
+CONSTRUFREE MATERIAIS PARA CONSTRUÇÃO
+Endereço
+AV. RUI BARBOSA Nº 1005
+Bairro, cidade e UF
+CENTRO - Iacanga - SP
+CEP
+17.180-000
+Horário de atendimento
+Segunda à Sexta das 07h30 às 11h30
+
+[STA]
+Iaras – Centro
+Rede Fácil
+Unidade
+NERES ASSESSORIA CONTABIL
+Endereço
+Rua Gonçalves Junior Nº 257 - Fundos
+Bairro, cidade e UF
+Centro - Iaras - SP
+CEP
+18775-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00
+
+[RGE]
+Ibarama – Centro
+Rede Fácil
+Unidade
+MAURICIO BARRETO SANTOS & CIA LTDA/ LOTERICA APOSTANDO NA SORTE
+Endereço
+Rua Julio Bridi Nº 219
+Bairro, cidade e UF
+Centro - Ibarama - RS
+Horário de atendimento
+2ª e 4ª das 13h00min às 17h00min
+
+[PTA]
+Ibaté – CENTRO
+Rede Fácil
+Unidade
+TINTO E CARDILHO IMOBILIARIA
+Endereço
+RUA PAULINO CARLOS Nº 759
+Bairro, cidade e UF
+CENTRO - Ibaté - SP
+CEP
+14.815-000
+Horário de atendimento
+Segunda à Sexta 08h às 12h e 13h as 17h
+
+[PTA]
+Ibirá – CENTRO
+Rede Fácil
+Unidade
+NOVO LOCAL PROVISÓRIO - EA IBIRÁ
+Endereço
+RUA FELIX HAFID JOSÉ GATAZ Nº 760
+Bairro, cidade e UF
+CENTRO - Ibirá - SP
+CEP
+15.860-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12
+
+[RGE]
+Ibiraiaras – Centro
+Rede Fácil
+Unidade
+ELETROLUZ COMÉRCIO DE MATERIAIS ELÉTRICOS
+Endereço
+Rua José Bedin Nº 745
+Bairro, cidade e UF
+Centro - Ibiraiaras - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[RGE]
+Ibirapuita – Centro
+Rede Fácil
+Unidade
+Escritório Bortoncello/ Aloizio Portela Bortoncello
+Endereço
+Rua Jorge Simoão Dipp Nº 72, Sala 01
+Bairro, cidade e UF
+Centro - Ibirapuita - RS
+Horário de atendimento
+2ª a 5ª das 08h00min às 10h00min
+
+[RGE]
+Ibiruba – Centro
+Rede Fácil
+Unidade
+Juliana Zeni Gomes & Cia Ltda
+Endereço
+Rua Mérito, Nº 145
+Bairro, cidade e UF
+Centro - Ibiruba - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[PTA]
+Ibitinga – VILA SANTA TEREZA
+Rede Fácil
+Unidade
+KARINA CAROLINA DO NASCIMENTO BATISTA - ME
+Endereço
+R ANTONIO AMANCIO DE MORAES Nº 414
+Bairro, cidade e UF
+VILA SANTA TEREZA - Ibitinga - SP
+CEP
+14940-390
+Horário de atendimento
+Segunda à Sexta das 08h as 11:30h e 13h as 17:30h
+
+[PIR]
+Ibiúna – Centro
+Rede Fácil
+Unidade
+AVENIDA MATERIAIS ELÉTRICOS
+Endereço
+Av. Marginal, Nº 10
+Bairro, cidade e UF
+Centro - Ibiúna - SP
+CEP
+18050-000
+Horário de atendimento
+de Segunda a Sexta das 08h00 às 12h00 e das 13h00 às 17h00
+
+[PTA]
+Icém – CENTRO
+Rede Fácil
+Unidade
+SAMLED MATERIAIS ELETRICOS LTDA
+Endereço
+RUA PROF. JOSÉ MARIA RODRIGUES BATATA Nº 455
+Bairro, cidade e UF
+CENTRO - Icém - SP
+CEP
+15.460-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Igaraçu do Tiete – CENTRO
+Rede Fácil
+Unidade
+ELÉTRICA FALASCA
+Endereço
+R. JOAQUIM CARDIA Nº 161
+Bairro, cidade e UF
+CENTRO - Igaraçu do Tiete - SP
+CEP
+17.350-000
+Horário de atendimento
+Segunda à Sexta das 07h00 às 15h00
+
+[PTA]
+Igarapava – CENTRO
+Rede Fácil
+Unidade
+IGACRED
+Endereço
+PRAÇA SINHÁ JUNQUEIRA Nº 165
+Bairro, cidade e UF
+CENTRO - Igarapava - SP
+CEP
+14540-000
+Horário de atendimento
+Segunda á Sexta das 08h às 12h e das 13h às 17h
+
+[RGE]
+Igrejinha – Centro
+Rede Fácil
+Unidade
+Tobias Ramos Schaefer/Schaefer Soluções
+Endereço
+AV Castelo Branco N° 80 Sala 01
+Bairro, cidade e UF
+Centro - Igrejinha - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min e das 13h30min as 17h30min
+
+[RGE]
+Ilópolis – Centro
+Rede Fácil
+Unidade
+Joel Sgarbi ME/Sgarbi Material Elétrico
+Endereço
+Rua Conselheiro Leopoldo Spézia Nº 510 Sala 102
+Bairro, cidade e UF
+Centro - Ilópolis - RS
+Horário de atendimento
+3ª a 6ª das 15h30min as 17h30min
+
+[RGE]
+Imigrante – Centro
+Rede Fácil
+Unidade
+Aline Konrad Ltda / Mb Material De Construção
+Endereço
+Rua Getulio Vargas Nº 295
+Bairro, cidade e UF
+Centro - Imigrante - RS
+Horário de atendimento
+2ª e 4ª das 07h30min às 11h30min
+
+[PIR]
+Indaiatuba – Bonito
+Rede Fácil
+Unidade
+FERRO E AÇÕ - MATERIAIS DE CONSTRUÇÃO
+Endereço
+Av. Ottilia Ferraz de Camargo Nº 433
+Bairro, cidade e UF
+Bonito - Indaiatuba - SP
+CEP
+13349-060
+Horário de atendimento
+Segunda a Sexta das 08h00 às 16h00
+
+[PIR]
+Indaiatuba – Cidade Nova 1
+Agência CPFL
+Endereço
+Rua Almirante Tamandaré Nº 1101
+Bairro, cidade e UF
+Cidade Nova 1 - Indaiatuba - SP
+CEP
+13334-200
+Horário de atendimento
+Segunda a Sexta das 08h00 às 16h00
+
+[RGE]
+Independência – Centro
+Rede Fácil
+Unidade
+Butzke Construção Ltda - ME
+Endereço
+Av. Três de Maio Nº 750
+Bairro, cidade e UF
+Centro - Independência - RS
+Horário de atendimento
+2ª a 5ª das 09h45min as 11h45min
+
+[RGE]
+Inhacorá – Centro
+Rede Fácil
+Unidade
+Comercial Figueira
+Endereço
+Rua Celeste Rolim de Moura Nº 1034
+Bairro, cidade e UF
+Centro - Inhacorá - RS
+Horário de atendimento
+3ª a 6ª das 09h00min as 11h00min
+
+[STA]
+Ipaussu – Centro
+Agência CPFL
+Endereço
+Praça Dr. Rafael Souza Nº 220
+Bairro, cidade e UF
+Centro - Ipaussu - SP
+CEP
+18950-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00
+
+[RGE]
+Ipê – Centro
+Rede Fácil
+Unidade
+INOVARE - ELETRICA E FERRAGENS
+Endereço
+Rua Luiz Augusto Branco Nº 50 Sala 101
+Bairro, cidade e UF
+Centro - Ipê - RS
+Horário de atendimento
+2ª a 6ª das 09h30min ás 11h30min e das 14h30min ás 16h30min
+
+[PIR]
+Iperó – Centro
+Rede Fácil
+Unidade
+JULIANA DUQUE IMOBILIÁRIA LTDA
+Endereço
+Av. Paulo Antunes Moreira Nº 270
+Bairro, cidade e UF
+Centro - Iperó - SP
+CEP
+18560-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00 e das 13h00 às 17h00
+
+[PTA]
+Ipiguá – CENTRO
+Rede Fácil
+Unidade
+SORVETES SÃO CARLOS
+Endereço
+RUA DO COMÉRCIO Nº 261
+Bairro, cidade e UF
+CENTRO - Ipiguá - SP
+CEP
+15.108-000
+Horário de atendimento
+Segunda à Sexta das 12:00hs às 16:00hs
+
+[RGE]
+Ipiranga do Sul – Centro
+Rede Fácil
+Unidade
+Agropecuaria Baruffi Ltda
+Endereço
+Rua Santo Tonial Nº 185
+Bairro, cidade e UF
+Centro - Ipiranga do Sul - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 10h00min
+
+[PTA]
+Ipuã – CENTRO
+Rede Fácil
+Unidade
+PONTO K MIX
+Endereço
+AV. DONA TEREZA Nº 1167
+Bairro, cidade e UF
+CENTRO - Ipuã - SP
+CEP
+14.610-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h e das 13h às 17h
+
+[RGE]
+Iraí – Centro
+Rede Fácil
+Unidade
+Pirâmide Materiais de Construção / Móveis Weiss & Wetzel Ltda
+Endereço
+Rua João Carlos Machado Nº 536
+Bairro, cidade e UF
+Centro - Iraí - RS
+Horário de atendimento
+2ª a 6ª das 13h30min as 17h30min
+
+[RGE]
+Itaara – Centro
+Rede Fácil
+Unidade
+Conveniado - Mercado e Agropecuária Freitas
+Endereço
+Rua Vanderlei de Almeida Nº 32
+Bairro, cidade e UF
+Centro - Itaara - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min
+
+[RGE]
+Itacurubi – Centro
+Rede Fácil
+Unidade
+Conveniado - Encorel Comércio de Materiais de Construção Ltda
+Endereço
+Rua Capitão Jaques Simon Nº 606
+Bairro, cidade e UF
+Centro - Itacurubi - RS
+Horário de atendimento
+2ª e 4ª das 08h00min às 12h00min
+
+[STA]
+Itaí – Centro
+Rede Fácil
+Unidade
+IMOBILIÁRIA MARLI
+Endereço
+Rua Av. Santo Antônio Nº 1273
+Bairro, cidade e UF
+Centro - Itaí - SP
+CEP
+17730-003
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00
+
+[PTA]
+Itajú – CENTRO
+Rede Fácil
+Unidade
+SUPERMERCADO FERNANDES DE ITAJÚ
+Endereço
+R. BUENÓPOLIS Nº 17
+Bairro, cidade e UF
+CENTRO - Itajú - SP
+CEP
+17.260-000
+Horário de atendimento
+Segunda à Sexta das 09h00 às 11h30 e das 13:30 as 17h
+
+[STA]
+Itamogi – Centro
+Rede Fácil
+Unidade
+MISTER MAGAZINE
+Endereço
+Rua Presidente Getúlio Vargas Nº 561
+Bairro, cidade e UF
+Centro - Itamogi - SP
+CEP
+37955-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00
+
+[STA]
+Itapetininga – Centro
+Rede Fácil
+Unidade
+JC SOLUCOES FINANCEIRAS
+Endereço
+Rua Padre Albuquerque Nº 1550
+Bairro, cidade e UF
+Centro - Itapetininga - SP
+CEP
+182000-075
+Horário de atendimento
+Segunda à Sexta das 08h00 às 12h00 e das13h00 às 17h00
+
+[STA]
+Itapetininga – Centro
+Rede Fácil
+Unidade
+DESPACHANTE DAYANE MORAES
+Endereço
+Rua Pedro Marques Nº 575
+Bairro, cidade e UF
+Centro - Itapetininga - SP
+CEP
+182000-270
+Horário de atendimento
+Segunda à Sexta das 08h30 às 12h00 e das13h00 às 17h30
+
+[PTA]
+Itapira – Centro
+Rede Fácil
+Unidade
+ANJES SEGUROS E FINANCIAMENTOS
+Endereço
+Rua Francisco Glicério Nº 162
+Bairro, cidade e UF
+Centro - Itapira - SP
+CEP
+13976-014
+Horário de atendimento
+Segunda à Sexta das 08h00 às 16h00
+
+[PTA]
+Itápolis – CENTRO
+Rede Fácil
+Unidade
+ENERGIZA SOLAR
+Endereço
+Avenida Sete de Setembro Nº 595
+Bairro, cidade e UF
+CENTRO - Itápolis - SP
+CEP
+14.900-065
+Horário de atendimento
+Segunda à Sexta das 08h às 16h
+
+[PTA]
+Itapuí – CENTRO
+Rede Fácil
+Unidade
+CLINICA ESTÉTICA CORPUS
+Endereço
+AV. ANTONIO FACHIM Nº 181
+Bairro, cidade e UF
+CENTRO - Itapuí - SP
+CEP
+17.230-000
+Horário de atendimento
+Segunda à Sexta das 08h00 às 12h00
+
+[RGE]
+Itaqui – Centro
+Rede Fácil
+Unidade
+Conveniado - Smolareck Contabilidade
+Endereço
+Rua Tiradentes Nº 2163
+Bairro, cidade e UF
+Centro - Itaqui - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min e das 14h00min às 18h00min
+
+[PTA]
+Itatiba – CENTRO
+Rede Fácil
+Unidade
+TONICELLI ASSESSORIA E SERVIÇOS
+Endereço
+AV BARÃO DE ITAPEMA Nº 93
+Bairro, cidade e UF
+CENTRO - Itatiba - SP
+CEP
+13.250-0
+Horário de atendimento
+Segunda à Sexta das 09h00 às 17h00
+
+[RGE]
+Itatiba do Sul – Centro
+Rede Fácil
+Unidade
+Marina D Agostini/Criativa Presentes
+Endereço
+Avenida Antonilo Angelo Tozzo Nº 758
+Bairro, cidade e UF
+Centro - Itatiba do Sul - RS
+Horário de atendimento
+2ª e 4ª das 09h30min às 11h30min e das 13h30min às 15h30min
+
+[PTA]
+Itatinga – CENTRO
+Rede Fácil
+Unidade
+RISCO & RABISCO PAPELARIA
+Endereço
+R. PADRE CHIRINÉIA Nº 43
+Bairro, cidade e UF
+CENTRO - Itatinga - SP
+CEP
+18.690-000
+Horário de atendimento
+Segunda à Sexta das 08h00 às 12h00
+
+[PTA]
+Itirapuã – CENTRO
+Rede Fácil
+Unidade
+FERNANDO DESPACHANTE
+Endereço
+RUA DOZITO MALVAR RIBAS Nº 4719
+Bairro, cidade e UF
+CENTRO - Itirapuã - SP
+CEP
+14.420-970
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[STA]
+Itobi – Itobinopolis
+Rede Fácil
+Unidade
+UREKA REPRESENTAÇÕES E SERVIÇOS
+Endereço
+Rua Andre de Santis Nº 584
+Bairro, cidade e UF
+Itobinopolis - Itobi - SP
+CEP
+13715-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00
+
+[PIR]
+Itu – Itu Novo Centro
+Agência CPFL
+Endereço
+Av. Adolfo Augusto Pinto Nº 31
+Bairro, cidade e UF
+Itu Novo Centro - Itu - SP
+CEP
+13303-502
+Horário de atendimento
+Segunda a Sexta das 08h00 às 16h00
+
+[PIR]
+Itupeva – PQ Amarylis
+Rede Fácil
+Unidade
+RGJ - POSTE PADRÃO
+Endereço
+Rua José Marchi, Nº 341sala 4
+Bairro, cidade e UF
+PQ Amarylis - Itupeva - SP
+CEP
+13295-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00 e das 13h00 às 17h00
+
+[PTA]
+Ituverava – CENTRO
+Rede Fácil
+Unidade
+PONTUAL COPIAS
+Endereço
+RUA CEL. FLAUZINO BARBOSA SANDOVAL Nº 1300
+Bairro, cidade e UF
+CENTRO - Ituverava - SP
+CEP
+14.500-000
+Horário de atendimento
+Segunda á Sexta das 08h às 12h e das 13h às 17h
+
+[RGE]
+Ivoti – Vista alegre
+Rede Fácil
+Unidade
+Conveniado - Armazém do Lar
+Endereço
+Av Presidente Lucena Nº 606
+Bairro, cidade e UF
+Vista alegre - Ivoti - RS
+Horário de atendimento
+2ª a 6ª das 07h00min às 11h00min e das13h00min às 17h00min
+
+[PTA]
+Jaborandi – SÃO BENEDITO
+Rede Fácil
+Unidade
+J. J. MATERIAIS DE CONSTRUÇÃO
+Endereço
+R.UA ANTONIO BRUNO Nº 929
+Bairro, cidade e UF
+SÃO BENEDITO - Jaborandi - SP
+CEP
+14.775-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Jaboticabal – Centro
+Rede Fácil
+Unidade
+FORTELAR ELETRICA & HIDRAULICA LTDA
+Endereço
+Rua Rui Barbosa Nº 1274 - Sala 2
+Bairro, cidade e UF
+Centro - Jaboticabal - SP
+CEP
+14.870-160
+Horário de atendimento
+Segunda à Sexta das 08h as 16h
+
+[STA]
+Jacarezinho – Centro
+Rede Fácil
+Unidade
+CHUPIM MAT. ELÉTRICOS - ELETROLUME
+Endereço
+Rua Cel Alcantra Nº 117
+Bairro, cidade e UF
+Centro - Jacarezinho - SP
+CEP
+86400-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00 e das13h00 às 17h00
+
+[PTA]
+Jaci – CENTRO
+Rede Fácil
+Unidade
+Santa Clara Materiais Elétricos
+Endereço
+RUA MARIA JOANA DO AMARAL MENDONCA Nº 871
+Bairro, cidade e UF
+CENTRO - Jaci - SP
+CEP
+15155-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Jacutinga – Centro
+Rede Fácil
+Unidade
+Rodhe Solucoes Eletricas Ltda
+Endereço
+Avenida Angelo Antonio Gasparetto Nº 127
+Bairro, cidade e UF
+Centro - Jacutinga - RS
+Horário de atendimento
+2ª a 5ª das 14h00min às 16h00min
+
+[RGE]
+Jaguarí – Centro
+Rede Fácil
+Unidade
+Conveniado - Ferragem Jaguari
+Endereço
+Rua Prefeito Silvio Marchiori, 81, Apto 01
+Bairro, cidade e UF
+Centro - Jaguarí - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min
+
+[STA]
+Jaguariúna – Nova Jaguariúna
+Agência CPFL
+Endereço
+Rua Osvaldo Tonini Nº 107
+Bairro, cidade e UF
+Nova Jaguariúna - Jaguariúna - SP
+CEP
+13919-396
+Horário de atendimento
+Segunda a Sexta das 08h00 às 16h00
+
+[RGE]
+Jaquirana – Centro
+Rede Fácil
+Unidade
+Lotérica Bonasorte LTDA -ME
+Endereço
+Av. Central Nº 2275 sala 01
+Bairro, cidade e UF
+Centro - Jaquirana - RS
+Horário de atendimento
+2ª a 6ª das 08h30min as 11h30min e das 13h00min às 14h00min
+
+[PTA]
+Jardinópolis – CENTRO
+Rede Fácil
+Unidade
+CFT – Engenharia de Automação & Soluções Energéticas
+Endereço
+AV. PREF. NEWTON REIS Nº 1530
+Bairro, cidade e UF
+CENTRO - Jardinópolis - SP
+CEP
+14.680-000
+Horário de atendimento
+Segunda á Sexta das 08h às 12h e das 13h às 17h
+
+[PTA]
+Jaú 1 – VILA INDUSTRIAL
+Rede Fácil
+Unidade
+FELIPE COSTA CONSULTANT
+Endereço
+RUA IARA, 232
+Bairro, cidade e UF
+VILA INDUSTRIAL - Jaú 1 - SP
+CEP
+17.204-160
+Horário de atendimento
+Segunda à Sexta das 7:30hs ás 15:30hs
+
+[PTA]
+Jaú 2 – Centro
+Rede Fácil
+Unidade
+JÁ XEROX
+Endereço
+Rua TENENTE LOPES, 511
+Bairro, cidade e UF
+Centro - Jaú 2 - SP
+CEP
+17201-460
+Horário de atendimento
+Segunda à Sexta das 08:30hs ás 13:30 e das 14:30 às 17:30hs
+
+[PTA]
+Jeriquara – CENTRO
+Rede Fácil
+Unidade
+ALFREDO LUIS DE PAULA COSTA RIBEIRO ME
+Endereço
+RUA CAP. ANTONIO JOAQUIM Nº 281
+Bairro, cidade e UF
+CENTRO - Jeriquara - SP
+CEP
+14.450-000
+Horário de atendimento
+Segunda à Sexta das 08h às 10h
+
+[RGE]
+Jóia – Centro
+Rede Fácil
+Unidade
+JOIA LOTERIAS / BURTET LOTERIAS LTDA
+Endereço
+Rua Dr. Edmar Hruel Nº 280
+Bairro, cidade e UF
+Centro - Jóia - RS
+Horário de atendimento
+2ª a 6ª das 09h00min as 11h00min e das 14h00min as 16h00min
+
+[PTA]
+José Bonifácio – CENTRO
+Rede Fácil
+Unidade
+CRED CENTER
+Endereço
+RUA CAMPOS SALES Nº 682
+Bairro, cidade e UF
+CENTRO - José Bonifácio - SP
+CEP
+15.200-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h e das 13h às 17h
+
+[RGE]
+Julio de Castilhos – Maria de Jesus
+Rede Fácil
+Unidade
+Casa Rural/ Rafael Portela Correa LTDA
+Endereço
+Castelo Branco, N° 112
+Bairro, cidade e UF
+Maria de Jesus - Julio de Castilhos - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[PTA]
+Júlio Mesquita – CENTRO
+Rede Fácil
+Unidade
+DROGARIA MULTI FARMA
+Endereço
+AV. DR. HORACIO SABINO Nº 471 A
+Bairro, cidade e UF
+CENTRO - Júlio Mesquita - SP
+CEP
+17.550-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[PIR]
+Jundiaí – Chácara Urbana
+Agência CPFL
+Endereço
+Rua Eduardo Tomanik Nº 121,
+Bairro, cidade e UF
+Chácara Urbana - Jundiaí - SP
+CEP
+13201-835
+Horário de atendimento
+Segunda a Sexta das 08h00 às 16h00
+
+[RGE]
+Lagoa Bonita do Sul – Centro
+Rede Fácil
+Unidade
+JONATAN PUNTEL CONSTRUCOES LTDA/ PUNTEL MATERIAIS DE CONSTRUCAO
+Endereço
+Rua Jose Luchese Nº 3348 Loja 02
+Bairro, cidade e UF
+Centro - Lagoa Bonita do Sul - RS
+Horário de atendimento
+2ª e 4ª das 08h00min às 12h00min
+
+[RGE]
+Lagoa Dos Três Cantos – Centro
+Rede Fácil
+Unidade
+Lotérica Rota Premiada LTDA
+Endereço
+Av. Otto Radtke Nº 806 sala 01
+Bairro, cidade e UF
+Centro - Lagoa Dos Três Cantos - RS
+Horário de atendimento
+3ª a 5ª das 14h00min as 16h40min
+
+[RGE]
+Lagoa Vermelha – Rodrigues
+Rede Fácil
+Unidade
+D'Sol Energia Renovavel Ltda
+Endereço
+Rua Nivio Castellano N°720
+Bairro, cidade e UF
+Rodrigues - Lagoa Vermelha - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min e das 13h30min às 17h30min
+
+[RGE]
+Lajeado – São Cristovão
+Agência RGE
+Endereço
+Rodovia ERS 130 Nº 2310 Km 38
+Bairro, cidade e UF
+São Cristovão - Lajeado - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min e das 13h00min às 17h00min
+
+[PTA]
+Lençóis Paulista – V.N.SRA APARECIDA
+Rede Fácil
+Unidade
+HOBBY STORE
+Endereço
+AVENIDA UBIRAMA, 356
+Bairro, cidade e UF
+V.N.SRA APARECIDA - Lençóis Paulista - SP
+Horário de atendimento
+Segunda à Sexta das 09:00h às 17:00h
+
+[RGE]
+Liberato Salzano – Centro
+Rede Fácil
+Unidade
+J.V.Loterias e Com de Móveis e Eletrodom Ltda/Eletromóveis Alchieri
+Endereço
+Av. Rio Branco Nº 376
+Bairro, cidade e UF
+Centro - Liberato Salzano - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[PTA]
+Lindóia – CENTRO
+Rede Fácil
+Unidade
+HJ GODOI MATERIAIS PARA CONSTRUÇÃO LTDA ME
+Endereço
+AV. 31 DE MARÇO Nº 990
+Bairro, cidade e UF
+CENTRO - Lindóia - SP
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Lindolfo Collor – Centro
+Rede Fácil
+Unidade
+LOTERICA LINDOLFO COLLOR
+Endereço
+Av. Sertão da Capivara Nº 705 Sala 02
+Bairro, cidade e UF
+Centro - Lindolfo Collor - RS
+Horário de atendimento
+2ª a 6ª das 13h00min às 17h00min
+
+[RGE]
+Linha Nova – Centro
+Rede Fácil
+Unidade
+LOTERICA APOSTE BEM/ LOTERICA MUTZENBERG LTDA
+Endereço
+Rua Henrique Spier Nº 1739
+Bairro, cidade e UF
+Centro - Linha Nova - RS
+Horário de atendimento
+2ª a 5ª das 14h00min as 16h00min
+
+[PTA]
+Lins – CENTRO
+Rede Fácil
+Unidade
+SOLSIS
+Endereço
+RUA OSWALDO CRUZ Nº 835
+Bairro, cidade e UF
+CENTRO - Lins - SP
+Horário de atendimento
+Segunda à Sexta 09h00 às 17:00h
+
+[PTA]
+Lins – VILA ALTA
+Rede Fácil
+Unidade
+SOLARE - NELSON FELIX DE LIMA JUNIOR
+Endereço
+RUA TEN GOMES RIBEIRO Nº 273 - 3
+Bairro, cidade e UF
+VILA ALTA - Lins - SP
+Horário de atendimento
+Segunda à Sexta 08h00 às 16:00h
+
+[PIR]
+Louveira – Santo Antônio
+Rede Fácil
+Unidade
+ATELIE SILVIA'RTS
+Endereço
+Rua São Carlos, Nº 383 Sala 4
+Bairro, cidade e UF
+Santo Antônio - Louveira - SP
+CEP
+13294-386
+Horário de atendimento
+Segunda a Sexta das 08h00 às 16h00
+
+[PTA]
+Lucianópolis – CENTRO
+Rede Fácil
+Unidade
+LOTERICA ALVES RODRIGUES LTDA
+Endereço
+R SAO PEDRO Nº 379
+Bairro, cidade e UF
+CENTRO - Lucianópolis - SP
+CEP
+17.475-000
+Horário de atendimento
+Segunda à Sexta das 09h às 11h
+
+[PTA]
+Luiz Antônio – CENTRO
+Rede Fácil
+Unidade
+Depetri Imóveis
+Endereço
+Av. Independência, 129
+Bairro, cidade e UF
+CENTRO - Luiz Antônio - SP
+CEP
+14210-039
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[PTA]
+Luiziânia – CENTRO
+Rede Fácil
+Unidade
+DEPOSITO NOSSA SENHORA DA APARECIDA
+Endereço
+PRAÇA SANTOS DUMONT Nº 11
+Bairro, cidade e UF
+CENTRO - Luiziânia - SP
+CEP
+16.240-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Lupércio – CENTRO
+Rede Fácil
+Unidade
+ALINE TERUEL
+Endereço
+AV. ERNESTO DAUN Nº 131 F
+Bairro, cidade e UF
+CENTRO - Lupércio - SP
+CEP
+17.420-000
+Horário de atendimento
+Segunda à Sexta das 09h às 13h
+
+[RGE]
+Maçambará – Centro
+Rede Fácil
+Unidade
+Conveniado - DUTRA LOTERIAS LTDA
+Endereço
+Rua Luis Antonio Medeiros Nº 389 01
+Bairro, cidade e UF
+Centro - Maçambará - RS
+Horário de atendimento
+3ª e 5ª das 08h00min às 12h00min
+
+[PTA]
+Macatuba – JD. SANTA MARIA
+Rede Fácil
+Unidade
+ELETRO LIGHT
+Endereço
+R. PROF.TEOFILA P. CAMARGO Nº 09 64
+Bairro, cidade e UF
+JD. SANTA MARIA - Macatuba - SP
+CEP
+17.290-000
+Horário de atendimento
+Segunda à Sexta das 08h00 às 12h00
+
+[RGE]
+Machadinho – Centro
+Rede Fácil
+Unidade
+F. A. Betiolo & Maso Ltda
+Endereço
+Rua Papa João XXIII Nº 227 Sala 03
+Bairro, cidade e UF
+Centro - Machadinho - RS
+Horário de atendimento
+2° a 6° das 09h00min às 11h00min e das 13h30min às 15h30min
+
+[PIR]
+Mairinque – Vila Sorocabana
+Rede Fácil
+Unidade
+AVENIDA MATERIAIS ELÉTRICOS
+Endereço
+Av. Cons. Francisco De Paula Mairink Nº 198
+Bairro, cidade e UF
+Vila Sorocabana - Mairinque - SP
+CEP
+18120-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00 e das 13h00 às 17h00
+
+[STA]
+Manduri – Centro
+Rede Fácil
+Unidade
+OPÇÕES IMÓVEIS
+Endereço
+Rua Bahia Nº 334
+Bairro, cidade e UF
+Centro - Manduri - SP
+CEP
+18780-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00
+
+[RGE]
+Manoel Viana – Centro
+Rede Fácil
+Unidade
+CAVALI E BARBO COMERCIO DE LOTERIAS LTDA/ CORREA LOTERIAS
+Endereço
+Rua Ibicui Nº 620 Sala 02
+Bairro, cidade e UF
+Centro - Manoel Viana - RS
+Horário de atendimento
+2ª a 6ª das 14h00min às 18h00min
+
+[RGE]
+Maratá – Centro
+Rede Fácil
+Unidade
+Conveniado - Farmácia Maratá
+Endereço
+Av. Irmão Ko Freitag Nº 402
+Bairro, cidade e UF
+Centro - Maratá - RS
+Horário de atendimento
+2ª e 4ª das 08h00min às 12h00min
+
+[RGE]
+Marau – Centro
+Rede Fácil
+Unidade
+Betto Comercial Elétrica LTDA
+Endereço
+Rua Bento Gonçalves Nº 1154
+Bairro, cidade e UF
+Centro - Marau - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 11h30min e das 13h30min as 18h00min
+
+[RGE]
+Marcelino Ramos – Centro
+Rede Fácil
+Unidade
+Cimmal Móveis Comércio e Indústria
+Endereço
+Rua Rui Barbosa Nº 229
+Bairro, cidade e UF
+Centro - Marcelino Ramos - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[RGE]
+Mariano Moro – Centro
+Rede Fácil
+Unidade
+I. Vendruscolo & Cia Ltda
+Endereço
+Rua Miguel Detoni Nº 431 Sala 02
+Bairro, cidade e UF
+Centro - Mariano Moro - RS
+Horário de atendimento
+3ª a 6ª das 08h00min as 10h00min
+
+[PTA]
+Marília – Bairro Cascata
+Agência CPFL
+Endereço
+Avenida Vicente Ferreira Nº 73
+Bairro, cidade e UF
+Bairro Cascata - Marília - SP
+CEP
+17.504-000
+Horário de atendimento
+Segunda à Sexta das 08h às 16h
+
+[RGE]
+Mata – Centro
+Rede Fácil
+Unidade
+TOP FEST DECORAÇÕES
+Endereço
+Rua da Matriz N°505A
+Bairro, cidade e UF
+Centro - Mata - RS
+Horário de atendimento
+2ª a 6ª das 13h30min às 17h30min
+
+[PTA]
+Matão – Centro
+Rede Fácil
+Unidade
+CARDOSO & DA SILVA MATAO LTDA - ME
+Endereço
+Rua São Lourenço, nº 772
+Bairro, cidade e UF
+Centro - Matão - SP
+CEP
+15990-005
+Horário de atendimento
+Segunda a Sexta das 8h às 16h
+
+[RGE]
+Mato Leitão – Centro
+Rede Fácil
+Unidade
+Decorluz Comércio de Material Elétrico
+Endereço
+Rua das Hortênsias Nº 1041
+Bairro, cidade e UF
+Centro - Mato Leitão - RS
+Horário de atendimento
+2ª a 6ª das 07h30min às 11h30min
+
+[RGE]
+Maximiliano de Almeida – Centro
+Rede Fácil
+Unidade
+Agro Bortoli / Agropecuária Bortoli Ltda
+Endereço
+Rua Marcelino Ramos Nº 136
+Bairro, cidade e UF
+Centro - Maximiliano de Almeida - RS
+Horário de atendimento
+2ª a 6ª das 13h30min as 17h30min
+
+[PTA]
+Miguelópolis – CENTRO
+Rede Fácil
+Unidade
+MIG BEACH TURISMO
+Endereço
+RUA HILÁRIO ALVES DE FREITAS Nº 651
+Bairro, cidade e UF
+CENTRO - Miguelópolis - SP
+CEP
+14530-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Mineiros do Tietê – CENTRO
+Rede Fácil
+Unidade
+MIX PROVEDOR DE INTERNET
+Endereço
+R. DR SALVADOR MERCADANTE Nº 603 SL 1
+Bairro, cidade e UF
+CENTRO - Mineiros do Tietê - SP
+CEP
+17.320-000
+Horário de atendimento
+Segunda a sexta-feira das 07:30hs as 11:30hs
+
+[RGE]
+Miraguaí – Centro
+Rede Fácil
+Unidade
+Bester Mat de Construção - ME
+Endereço
+Rua Ijuí Nº 1156 Sala 01
+Bairro, cidade e UF
+Centro - Miraguaí - RS
+Horário de atendimento
+2ª a 5ª das 16h00min as 18h00min
+
+[PTA]
+Mirassol – CENTRO
+Rede Fácil
+Unidade
+NELSON FELIX DE LIMA JUNIOR
+Endereço
+Rua Chile, 3326 – Estacionamento do Poupatempo
+Bairro, cidade e UF
+CENTRO - Mirassol - SP
+CEP
+15130-067
+Horário de atendimento
+Segunda à Sexta das 08h às 16h
+
+[PTA]
+Mirassolândia – CENTRO
+Rede Fácil
+Unidade
+Despachante Fernando
+Endereço
+RUA EUGÊNIO PONCHIO Nº 434
+Bairro, cidade e UF
+CENTRO - Mirassolândia - SP
+CEP
+15.145-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[STA]
+Mococa – São Domingos
+Rede Fácil
+Unidade
+JL SERVIÇOS
+Endereço
+Rua Cel. Jose Pereira Lima Nº 1678
+Bairro, cidade e UF
+São Domingos - Mococa - SP
+CEP
+13730-220
+Horário de atendimento
+Segunda a Sexta das 08h00 às 11h00 e das 12h00 às 17h00
+
+[STA]
+Mococa – Vila Mariana
+Rede Fácil
+Unidade
+CHAGAS ASSESSORIA
+Endereço
+Rua Cap. Miguel Ferreira Nº 157
+Bairro, cidade e UF
+Vila Mariana - Mococa - SP
+CEP
+13730-335
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00 e das 13h00 às 17h00
+
+[PTA]
+Mombuca – CENTRO
+Rede Fácil
+Unidade
+DROGARIA PHARMA XV MOMBUCA LTDA - ME
+Endereço
+RUA QUINZE DE NOVEMBRO Nº 234
+Bairro, cidade e UF
+CENTRO - Mombuca - SP
+CEP
+13375-000
+Horário de atendimento
+Segunda à Sexta das 08h às 10h
+
+[RGE]
+Montauri – Centro
+Rede Fácil
+Unidade
+Rafael Centenaro Panisson/Comercial Panisson
+Endereço
+Rua Felix Colet Nº 118
+Bairro, cidade e UF
+Centro - Montauri - RS
+Horário de atendimento
+3ª a 6ª das 08h00min as 10h00min
+
+[PTA]
+Monte Alegre do Sul – CENTRO
+Rede Fácil
+Unidade
+1,99 PRESENTES & VARIEDADES
+Endereço
+RUA CAPITÃO JOSÉ INÁCIO Nº 137
+Bairro, cidade e UF
+CENTRO - Monte Alegre do Sul - SP
+CEP
+13820-000
+Horário de atendimento
+Segunda à Sexta das 09h às 13h
+
+[RGE]
+Monte Alegre dos Campos – Centro
+Rede Fácil
+Unidade
+Comercio de Combustiveis Indicatti & Indicatti Ltda/Posto do Nono
+Endereço
+Av. Pedro Zamban Nº 1111
+Bairro, cidade e UF
+Centro - Monte Alegre dos Campos - RS
+Horário de atendimento
+3ª a 6ª das 10h00min as 12h00min
+
+[PTA]
+Monte Alto – CENTRO
+Rede Fácil
+Unidade
+ALVES MARKETING E NEGOCIOS LTDA
+Endereço
+RUA DR RAUL DA ROCHA MEDEIROS N° 2050
+Bairro, cidade e UF
+CENTRO - Monte Alto - SP
+CEP
+15910-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h e das 13h às 17h
+
+[PTA]
+Monte Aprazível – CENTRO
+Rede Fácil
+Unidade
+MAZZA MATERIAIS CONSTRUÇÃO
+Endereço
+RUA D. PEDRO I Nº 517
+Bairro, cidade e UF
+CENTRO - Monte Aprazível - SP
+CEP
+15.150-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h e das 13h às 17h
+
+[PTA]
+Monte Azul Paulista – CENTRO
+Rede Fácil
+Unidade
+DÍNAMO
+Endereço
+WASHINGTON LUIS Nº 55 SALA 1
+Bairro, cidade e UF
+CENTRO - Monte Azul Paulista - SP
+CEP
+14.730-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[RGE]
+Monte Belo do Sul – Centro
+Rede Fácil
+Unidade
+Ética Contabilidade LTDA
+Endereço
+Rua Arthur Beltrame Nº 147 Sala 02
+Bairro, cidade e UF
+Centro - Monte Belo do Sul - RS
+Horário de atendimento
+2ª a 5ª das 16h00min as 18h00min
+
+[PTA]
+Monte Mor – CENTRO
+Rede Fácil
+Unidade
+IDHEAL TECH INFORMÁTICA
+Endereço
+RUA CHEQUER ASSIS Nº 246 B
+Bairro, cidade e UF
+CENTRO - Monte Mor - SP
+CEP
+13.190-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h e das 13h às 17h
+
+[STA]
+Monte Santo de Minas – Centro
+Rede Fácil
+Unidade
+PAPELARIA ARTE E PAPEL
+Endereço
+Av. Conde Ribeiro do Valle Nº 246 A
+Bairro, cidade e UF
+Centro - Monte Santo de Minas - SP
+CEP
+37969-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00 e das 13h00 às 17h00
+
+[RGE]
+Montenegro – Santa Rita
+Rede Fácil
+Unidade
+J DA ROSA E A HENRIQUE DA ROSA PRESTACAO DE SERVICOS DE ATENDIMENTO AO CLIENTE LTDA
+Endereço
+AV Julio Renner Nº 3335
+Bairro, cidade e UF
+Santa Rita - Montenegro - RS
+Horário de atendimento
+2ª a 6ª das 07h30min às 12h00min e das 13h30min às 17h00min
+
+[RGE]
+Mormaco – Centro
+Rede Fácil
+Unidade
+BORGHETTI ENGENHARIA & CONSTRUCOES
+Endereço
+Rua Frederico Schoroeder Nº 1110
+Bairro, cidade e UF
+Centro - Mormaco - RS
+Horário de atendimento
+4ª das 08h00min as 12h00min e das 13h30min às 17h30min
+
+[PTA]
+Morro Agudo – CENTRO
+Rede Fácil
+Unidade
+ORLATEC INFORMATICA
+Endereço
+Rua Inácio Franco Nº 2025
+Bairro, cidade e UF
+CENTRO - Morro Agudo - SP
+CEP
+14.640-000
+Horário de atendimento
+Segunda à Sexta das 08h00 as 12h00 13h00 ás 17h00
+
+[RGE]
+Morro Reuter – Centro
+Rede Fácil
+Unidade
+Greice Floricultura Ltda
+Endereço
+Rua Travessão N° 230
+Bairro, cidade e UF
+Centro - Morro Reuter - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min
+
+[PTA]
+Morungaba – Centro
+Rede Fácil
+Unidade
+MORUNGABANET
+Endereço
+Rua Pereira Cardoso nº 144
+Bairro, cidade e UF
+Centro - Morungaba - SP
+CEP
+13.260-000
+Horário de atendimento
+Segunda à Sexta das 13:00 às 17:00
+
+[PTA]
+Motuca – JARDIM SÃO MATHEUS
+Rede Fácil
+Unidade
+JA INFORMATICA
+Endereço
+AV. SANTO CUOGO Nº 556
+Bairro, cidade e UF
+JARDIM SÃO MATHEUS - Motuca - SP
+CEP
+14.835-000
+Horário de atendimento
+Segunda à Quinta das 09h às 11h
+
+[RGE]
+Muçum – Centro
+Rede Fácil
+Unidade
+Conveniado - Lotérica Neki
+Endereço
+Rua Barão do Rio Branco Nº 256
+Bairro, cidade e UF
+Centro - Muçum - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00m
+
+[RGE]
+Muitos Capões – Centro
+Rede Fácil
+Unidade
+SANTO ANTONIO LOTERIAS / MUFRAN LOTERICA LTDA
+Endereço
+Av. Progresso Nº 631 Terreo
+Bairro, cidade e UF
+Centro - Muitos Capões - RS
+Horário de atendimento
+3ª a 6ª das 14h00min as 16h00min
+
+[RGE]
+Nao Me Toque – Centro
+Rede Fácil
+Unidade
+KK Center Vídeo / Kraemer Locadora de Vídeo Ltda
+Endereço
+Rua Cel. Alberto Schmitt Nº 319 Sala 01
+Bairro, cidade e UF
+Centro - Nao Me Toque - RS
+Horário de atendimento
+2ª a 6ª das 13h30min as 17h30min
+
+[PTA]
+Neves Paulista – CENTRO
+Rede Fácil
+Unidade
+APPLE INFORMÁTICA
+Endereço
+AV. JOAO BASSITT Nº 350
+Bairro, cidade e UF
+CENTRO - Neves Paulista - SP
+CEP
+15.120-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Nonoai – Centro
+Rede Fácil
+Unidade
+Juliano Vieira - ME/ Vieira Máquinas e Motores
+Endereço
+Rua Coronel Messias Nº 489 sala 02
+Bairro, cidade e UF
+Centro - Nonoai - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[RGE]
+Nova Araca – Centro
+Rede Fácil
+Unidade
+Mais Nova Comercio de Materiais de Construção Ltda
+Endereço
+Rua Luiz Zuchetti Nº 440
+Bairro, cidade e UF
+Centro - Nova Araca - RS
+Horário de atendimento
+2ª a 6ª das 09h30min as 11h30min e das 13h30min as 15h30min
+
+[RGE]
+Nova Bassano – Centro
+Rede Fácil
+Unidade
+LOJA VENETO/ VENETO ARTIGOS DE MOVEIS LTDA
+Endereço
+Rua Castro Alves Nº 23 Loja 01
+Bairro, cidade e UF
+Centro - Nova Bassano - RS
+Horário de atendimento
+2ª a 6ª das 13h30min as 17h30min
+
+[RGE]
+Nova Boa Vista – Centro
+Rede Fácil
+Unidade
+Maria Damer - ME/Miscelândia
+Endereço
+Av Jacob Wagner Sobrinho Nº 887
+Bairro, cidade e UF
+Centro - Nova Boa Vista - RS
+Horário de atendimento
+2ª a 5ª das 13h30min as 15h30min
+
+[RGE]
+Nova Bréscia – Centro
+Rede Fácil
+Unidade
+Brescia Loterias Ltda
+Endereço
+Av. Bento Gonçalves Nº 150
+Bairro, cidade e UF
+Centro - Nova Bréscia - RS
+Horário de atendimento
+3ª das 08h00min às 11h30min e das 13h00min às 17h30min
+
+[RGE]
+Nova Candelaria – Centro
+Rede Fácil
+Unidade
+Inoveagro Soluções Agrícola e Topografias
+Endereço
+Rua Santa Clara N° 248 Sala 02
+Bairro, cidade e UF
+Centro - Nova Candelaria - RS
+Horário de atendimento
+2ª a 5ª 08h00min as 10h00min
+
+[RGE]
+Nova Esperança do Sul – Centro
+Rede Fácil
+Unidade
+Conveniado - Loterica Benvegnú
+Endereço
+Rua Garibaldi Nº 1419 Sala 01
+Bairro, cidade e UF
+Centro - Nova Esperança do Sul - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min
+
+[PTA]
+Nova Europa – JARDIM SÃO ROQUE
+Rede Fácil
+Unidade
+CENTRAL FOTOS E RELOJOARIA
+Endereço
+RUA PE ALFREDO ALUÍZIO Nº 609
+Bairro, cidade e UF
+JARDIM SÃO ROQUE - Nova Europa - SP
+CEP
+14.920-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Nova Granada – DISTRITO INDUSTRIAL
+Rede Fácil
+Unidade
+JOMAR ELÉTRICA
+Endereço
+AV. MOACYR PORTUGAL LINHARES Nº 235
+Bairro, cidade e UF
+DISTRITO INDUSTRIAL - Nova Granada - SP
+CEP
+15.440-000
+Horário de atendimento
+Segunda á Sexta das 08h às 12h e das 13h às 17h
+
+[RGE]
+Nova Hartz – Centro
+Rede Fácil
+Unidade
+Conveniado - Net House Informatica LTDA
+Endereço
+Rua Henrique Hoffmann N° 797 Sala 05
+Bairro, cidade e UF
+Centro - Nova Hartz - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 16h00min
+
+[PTA]
+Nova Odessa – SÃO JO
+Rede Fácil
+Unidade
+ARRUDA ASSESSORIA E CONSULTORIA JURIDICA
+Endereço
+RUA GOIANIA Nº 471 -
+Bairro, cidade e UF
+SÃO JO - Nova Odessa - SP
+CEP
+13.385-060
+Horário de atendimento
+Segunda á Sexta das 08h às 16h
+
+[RGE]
+Nova Pádua – Centro
+Rede Fácil
+Unidade
+Loja Pequeno Paradizo/ Confecções Zeliara
+Endereço
+Av. Dos Imigrantes Nº 163
+Bairro, cidade e UF
+Centro - Nova Pádua - RS
+Horário de atendimento
+2ª a 5ª das 09h00min as 11h00min
+
+[RGE]
+Nova Petrópolis – Logradouro
+Rede Fácil
+Unidade
+SPIER INSTALACOES ELETRICAS
+Endereço
+AV Padre Affonso Theobald Nº 1186 Sala 02
+Bairro, cidade e UF
+Logradouro - Nova Petrópolis - RS
+Horário de atendimento
+2ª a 6ª das 07h30min as 11h30min e 13h30min às 17h30min
+
+[RGE]
+Nova Prata – Centro
+Rede Fácil
+Unidade
+VALDECIR V. CIOTTA & CIA LTDA - TABACARIA N 1
+Endereço
+Rua Flores da Cunha Nº 630
+Bairro, cidade e UF
+Centro - Nova Prata - RS
+CEP
+95320-000
+Horário de atendimento
+2ª a 6ª das 08h30min às 16h30min (SEM FECHAR AO MEIO-DIA)
+
+[RGE]
+Nova Roma do Sul – Centro
+Rede Fácil
+Unidade
+COMERCIO DE VESTUARIO CECATTO LTDA
+Endereço
+Rua Julio de Castilhos N° 795 Sala 02
+Bairro, cidade e UF
+Centro - Nova Roma do Sul - RS
+Horário de atendimento
+2ª a 5ª das 09h00min as 11h00min
+
+[RGE]
+Nova Santa Rita – Centro
+Rede Fácil
+Unidade
+GAUCHA NEGOCIOS IMOBILIARIOS / CLAUDIO C. S. SOUZA E CIA LTDA
+Endereço
+Rua Teófilo Afonso Tergolina Nº 67
+Bairro, cidade e UF
+Centro - Nova Santa Rita - RS
+Horário de atendimento
+2ª a 6ª das 07h00min as 15h00min (SEM FECHAR AO MEIO-DIA)
+
+[RGE]
+Novo Barreiro – Centro
+Rede Fácil
+Unidade
+Elvis R Rossetto & Cia Ltda/Rosseto & Rosseto Informática
+Endereço
+Av. São João Batista Nº 611 Sala 01
+Bairro, cidade e UF
+Centro - Novo Barreiro - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 10h00min
+
+[RGE]
+Novo Hamburgo – Centro
+Agência RGE
+Endereço
+Rua Júlio de Castilhos Nº 664
+Bairro, cidade e UF
+Centro - Novo Hamburgo - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 16h00min (SEM FECHAR AO MEIO-DIA)
+
+[RGE]
+Novo Machado – Centro
+Rede Fácil
+Unidade
+Marcio Hennig ME/Materiais de Construção Hennig
+Endereço
+Rua Independência Nº 1116 Loja 02
+Bairro, cidade e UF
+Centro - Novo Machado - RS
+Horário de atendimento
+3ª a 6ª das 09h00min as 11h00min
+
+[RGE]
+Novo Xingu – Centro
+Rede Fácil
+Unidade
+MM Informática/Mateus Mantelli
+Endereço
+Rua Adão Kuster Nº 75
+Bairro, cidade e UF
+Centro - Novo Xingu - RS
+Horário de atendimento
+2ª a 5ª das 09h00min as 11h00min
+
+[PTA]
+Nuporanga – CENTRO
+Rede Fácil
+Unidade
+CARLOS EDUARDO GUIOTO - ME
+Endereço
+R. VOLUNTARIO ETELVINO BORGES Nº 710
+Bairro, cidade e UF
+CENTRO - Nuporanga - SP
+CEP
+14.670-000
+Horário de atendimento
+Segunda à Sexta das 08h00 às 12h00
+
+[PTA]
+Ocauçu – CENTRO
+Rede Fácil
+Unidade
+LOJA VENEZA
+Endereço
+AV CELESTE CASAGRANDE Nº 326
+Bairro, cidade e UF
+CENTRO - Ocauçu - SP
+CEP
+17.540-000
+Horário de atendimento
+Segunda à Sexta das 09h às 13h
+
+[STA]
+Óleo – Centro
+Rede Fácil
+Unidade
+R.R. AGROPECUÁRIA
+Endereço
+Rua João Fausto Giraldis Nº 464
+Bairro, cidade e UF
+Centro - Óleo - SP
+CEP
+18790000
+Horário de atendimento
+Segunda a Sexta das 13h00 às 17h00
+
+[PTA]
+Olímpia
+Rede Fácil
+Unidade
+EA CPFL Paulista
+Endereço
+FLORIANO PEIXOTO Nº 898
+Bairro, cidade e UF
+Olímpia - SP
+Horário de atendimento
+Segunda à Sexta das 08h às 12h e das 13h às 17h
+
+[PTA]
+Onda Verde – CENTRO
+Rede Fácil
+Unidade
+SORVETES SÃO CARLOS
+Endereço
+RUA TIRADENTES Nº 181
+Bairro, cidade e UF
+CENTRO - Onda Verde - SP
+CEP
+15.450-000
+Horário de atendimento
+Segunda à Sexta das 13h00 às 17h00
+
+[PTA]
+Oriente – DONA ELVIRA
+Rede Fácil
+Unidade
+IMOBILIARIA LIDER IMOVEIS
+Endereço
+AV. AZALEIA Nº 34 B
+Bairro, cidade e UF
+DONA ELVIRA - Oriente - SP
+CEP
+17.572-100
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Orlândia – JARDIM BOA VISTA
+Rede Fácil
+Unidade
+PLANET ASSISTENCIA
+Endereço
+R OITO Nº 876
+Bairro, cidade e UF
+JARDIM BOA VISTA - Orlândia - SP
+CEP
+14.620-000
+Horário de atendimento
+SEGUNDA A SEXTA DAS 08:00 AS 12:00 E DAS 13:00 AS 17:00
+
+[STA]
+Ourinhos – Vila Boa Esperança
+Rede Fácil
+Unidade
+COMPACTA SERVIÇOS E MATERIAIS ELÉTRICOS LTDA
+Endereço
+Rua Jose Vendramine Nº 362
+Bairro, cidade e UF
+Vila Boa Esperança - Ourinhos - SP
+CEP
+19912-290
+Horário de atendimento
+Segunda a Sexta das 08h00 às 16h00
+
+[STA]
+Ourinhos – Vila Moraes
+Rede Fácil
+Unidade
+C.R. SERAFIM ELETRONICA LTDA
+Endereço
+Rua Dos Expedicionários Nº 1116
+Bairro, cidade e UF
+Vila Moraes - Ourinhos - SP
+CEP
+19900-041
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00 e 13h00 ás 17h00
+
+[RGE]
+Paim Filho – Centro
+Rede Fácil
+Unidade
+Organizações Contábeis Cavaletti- ME
+Endereço
+Av. Rio Grande Nº 804 SL01/08
+Bairro, cidade e UF
+Centro - Paim Filho - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 10h00min
+
+[PTA]
+Palestina – CENTRO
+Rede Fácil
+Unidade
+ELÉTRICA PALESTINA
+Endereço
+R. MARECHAL DEODORO Nº 912
+Bairro, cidade e UF
+CENTRO - Palestina - SP
+CEP
+15.470-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Palmares Paulista – CENTRO
+Rede Fácil
+Unidade
+DNA INFORMÁTICA
+Endereço
+RUA DUQUE DE CAXIAS Nº 190
+Bairro, cidade e UF
+CENTRO - Palmares Paulista - SP
+CEP
+15.810-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[RGE]
+Palmeira das Missões – Dr. Pinto
+Rede Fácil
+Unidade
+LEANDRA STRAPASSON & CIA LTDA/Mariano Material Elétrico e Ferragens
+Endereço
+Rua Serafim de Moura, Nº 36
+Bairro, cidade e UF
+Dr. Pinto - Palmeira das Missões - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min e das 13h30min as 17h30min
+
+[RGE]
+Palmitinho – Centro
+Rede Fácil
+Unidade
+ELETRO VE MATERIAIS ELETRICOS LTDA
+Endereço
+Rua Duque de Caxias Nº 525
+Bairro, cidade e UF
+Centro - Palmitinho - RS
+Horário de atendimento
+2ª a 6ª das 07h30min as 11h30min
+
+[RGE]
+Paraí – Centro
+Rede Fácil
+Unidade
+SMA Soluções Elétricas LTDA/ Sidi Soluções Elétricas
+Endereço
+Rua Ipiranga Nº 595
+Bairro, cidade e UF
+Centro - Paraí - RS
+Horário de atendimento
+2ª a 6ª das 13h00min as 17h00min
+
+[PTA]
+Paraíso – CENTRO
+Rede Fácil
+Unidade
+ESCRITÓRIO VISÃO
+Endereço
+RUA DO CAFE Nº 708
+Bairro, cidade e UF
+CENTRO - Paraíso - SP
+CEP
+15.825-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[STA]
+Paranapanema – Centro
+Rede Fácil
+Unidade
+ÓPTICAS ORBITAL
+Endereço
+Rua Francisco Alves de Almeida, 1180
+Bairro, cidade e UF
+Centro - Paranapanema - SP
+CEP
+18720-000
+Horário de atendimento
+Segunda a Sexta das 09h00 às 13h00
+
+[PTA]
+Pardinho – VILA SANTA TEREZINHA
+Rede Fácil
+Unidade
+MANIPÚLA FARMA
+Endereço
+RUA AUGUSTO CESAR Nº 195 - BOX 2
+Bairro, cidade e UF
+VILA SANTA TEREZINHA - Pardinho - SP
+CEP
+18.642-006
+Horário de atendimento
+Segunda à Sexta das 08h00 às 12h00
+
+[RGE]
+Pareci Novo – Centro
+Rede Fácil
+Unidade
+GIOVELLI CORRETORA DE SEGUROS
+Endereço
+Av. das Flores Nº 84 Sala 01
+Bairro, cidade e UF
+Centro - Pareci Novo - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min
+
+[RGE]
+Parobé – Centro
+Rede Fácil
+Unidade
+Kirsch Comercio e Instaladora LTDA
+Endereço
+Rua João Correa Nº 485
+Bairro, cidade e UF
+Centro - Parobé - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 11h30min e das 13h00min as 17h30min
+
+[RGE]
+Passa Sete – Centro
+Rede Fácil
+Unidade
+Conveniado - Supermercado Trevosul
+Endereço
+Av. Adolfo Emilio Karnopp Nº 144
+Bairro, cidade e UF
+Centro - Passa Sete - RS
+Horário de atendimento
+2ª e 4ª das 08h00min às 12h00min
+
+[RGE]
+Passo do Sobrado – Centro
+Rede Fácil
+Unidade
+J A CORREA DO NASCIMENTO EIRELI
+Endereço
+Rua Francisci Pappen Nº 95
+Bairro, cidade e UF
+Centro - Passo do Sobrado - RS
+Horário de atendimento
+3ª e 5ª das 14h00min as 18h00min
+
+[RGE]
+Passo Fundo – Centro
+Agência RGE
+Endereço
+Rua Independencia 1340
+Bairro, cidade e UF
+Centro - Passo Fundo - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 16h00min
+
+[PTA]
+Patrocínio Paulista – CENTRO
+Rede Fácil
+Unidade
+MIAO E FERNANDES SERVIÇOS ADMINISTRATIVOS LTDA
+Endereço
+AV. DIAMANTE Nº 1269
+Bairro, cidade e UF
+CENTRO - Patrocínio Paulista - SP
+CEP
+14.415-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Paulínia – SANTA CECÍLIA
+Rede Fácil
+Endereço
+AV PRESIDENTE GETÚLIO VARGAS Nº 212
+Bairro, cidade e UF
+SANTA CECÍLIA - Paulínia - SP
+CEP
+13140-000
+Horário de atendimento
+Segunda-Feira à Sexta-Feira das 08hrs as 16hrs
+
+[PTA]
+Paulistânia – CENTRO
+Rede Fácil
+Unidade
+AGROPECUARIA PAULISTÂNIA
+Endereço
+RUA THOMAZ MAGDALENO Nº 108
+Bairro, cidade e UF
+CENTRO - Paulistânia - SP
+CEP
+17.150-000
+Horário de atendimento
+Segunda à Sexta das 08h ás 10h
+
+[RGE]
+Paulo Bento – Centro
+Rede Fácil
+Unidade
+LOTERICA E SUPERMERCADO ECONÔMICO
+Endereço
+Rua Gaspar Martins 214 Sala 1
+Bairro, cidade e UF
+Centro - Paulo Bento - RS
+Horário de atendimento
+2ª a 5ª as 13h00min as 15h00min
+
+[RGE]
+Paverama – Centro
+Rede Fácil
+Unidade
+DUDA MODAS / FABIANA CRISTINA DA COSTA LTDA
+Endereço
+Rua Quatro de Julho Nº 7402
+Bairro, cidade e UF
+Centro - Paverama - RS
+Horário de atendimento
+2ª e 4ª das 08h00min às 12h00min
+
+[PTA]
+Pederneiras – CENTRO
+Rede Fácil
+Unidade
+VIA URBANA IMOBILIARIA
+Endereço
+RUA BENJAMIN MONTEIRO Nº 12
+Bairro, cidade e UF
+CENTRO - Pederneiras - SP
+CEP
+17.280-000
+Horário de atendimento
+SEGUNDA À SEXTA DAS 7:30H ÀS 11:30H E 13H ÁS 17H
+
+[PTA]
+Pedregulho – CENTRO
+Rede Fácil
+Unidade
+JOAO AMADO (ELETRIFICAÇÃO)
+Endereço
+RUA SALIM FERES Nº 449
+Bairro, cidade e UF
+CENTRO - Pedregulho - SP
+CEP
+14.470-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[STA]
+Pedreira – centro
+Rede Fácil
+Unidade
+TAIS MARI CASTELO LAURENTIN
+Endereço
+Rua São José Nº 80
+Bairro, cidade e UF
+centro - Pedreira - SP
+CEP
+13920-029
+Horário de atendimento
+Segunda a Sexta das 08h00 as 12h00 e das 13h00 às 17h00
+
+[RGE]
+Pejucara – Centro
+Rede Fácil
+Unidade
+COMERCIO DE MEDICAMENTOS BONIATI LTDA / FARMÁCIA PEJUÇARA
+Endereço
+Av. Getulio Vargas Nº 625
+Bairro, cidade e UF
+Centro - Pejucara - RS
+Horário de atendimento
+2ª a 5ª das 15h30min as 17h30min
+
+[PTA]
+Penápolis – CENTRO
+Rede Fácil
+Unidade
+CONQUISTA FINANCEIRA
+Endereço
+AV. EXP. DIOGO GARCIA MARTINS Nº 685 CA A
+Bairro, cidade e UF
+CENTRO - Penápolis - SP
+CEP
+16.300-0015
+Horário de atendimento
+Segunda á Sexta das 08h às 12h e das 13h às 17h
+
+[PTA]
+Piacatu – CENTRO
+Rede Fácil
+Unidade
+MICRO G. B. CURSOS E TREINAMENTOS EM INFOR. LTDA
+Endereço
+AV. DR. JOSE BENETTI Nº 35
+Bairro, cidade e UF
+CENTRO - Piacatu - SP
+CEP
+16.230-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[RGE]
+Picada Café – Centro
+Rede Fácil
+Unidade
+O L M Agrofer LTDA/ Ferragem e Agropecuária Estilo
+Endereço
+Rua Emancipação Nº 1521
+Bairro, cidade e UF
+Centro - Picada Café - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[PTA]
+Pindorama – CENTRO
+Rede Fácil
+Unidade
+JPMyShop
+Endereço
+RUA MARIA DE OLIVEIRA SOARES Nº 151
+Bairro, cidade e UF
+CENTRO - Pindorama - SP
+CEP
+15.830-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Pinhal da Serra – Centro
+Rede Fácil
+Unidade
+Agro Comercial Santos Ltda/Agro Santos
+Endereço
+Rua Capitão Inácio Antônio Velho Nº 1012
+Bairro, cidade e UF
+Centro - Pinhal da Serra - RS
+Horário de atendimento
+3ª a 6ª das 13h15min as 15h15min
+
+[RGE]
+Pinhal Grande – Limeira
+Rede Fácil
+Unidade
+Mimos Pet Shop
+Endereço
+Rua General Osório Nº 185
+Bairro, cidade e UF
+Limeira - Pinhal Grande - RS
+Horário de atendimento
+2ª a 5ª das 15h00min as 17h00min
+
+[RGE]
+Pinheirinho do Vale – Centro
+Rede Fácil
+Unidade
+Liceu Henrich e Cia LTDA/ Mercado Econômico
+Endereço
+Rua Duque de Caxias Nº 581
+Bairro, cidade e UF
+Centro - Pinheirinho do Vale - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 10h00min
+
+[RGE]
+Pinto Bandeira – Centro
+Rede Fácil
+Unidade
+INFOBRANCHI SOLUCOES EM INFORMATICA LTDA
+Endereço
+Rua Duque de Caxias Nº 180
+Bairro, cidade e UF
+Centro - Pinto Bandeira - RS
+Horário de atendimento
+2ª a 5ª das 14h00min as 16h00min
+
+[PTA]
+Piracicaba – Vila Rezende
+Agência CPFL
+Endereço
+Rua Barão de Serra Negra Nº 1198
+Bairro, cidade e UF
+Vila Rezende - Piracicaba - SP
+CEP
+13425-5
+Horário de atendimento
+Segunda à Sexta das 08h00 às 16h00
+
+[STA]
+Piraju – Centro
+Rede Fácil
+Unidade
+PORTAL ASSESSORIA & NEGÓCIOS
+Endereço
+Rua Nenê Freitas Nº 271
+Bairro, cidade e UF
+Centro - Piraju - SP
+CEP
+18800-019
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00 e das 13h00 às 17h00
+
+[PTA]
+Pirajuí – CENTRO
+Rede Fácil
+Unidade
+SAKEICELL
+Endereço
+PRAÇA SARGENTO ANANIAS DE OLIVEIRA N° 150
+Bairro, cidade e UF
+CENTRO - Pirajuí - SP
+CEP
+16.600-015
+Horário de atendimento
+Segunda a Sexta das 08h às 12h / 13h às 17h
+
+[PTA]
+Pirangi – CENTRO
+Rede Fácil
+Unidade
+HIDROGEL
+Endereço
+AV. DA SAUDADE Nº 668
+Bairro, cidade e UF
+CENTRO - Pirangi - SP
+CEP
+15.820-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Pirapó – Centro
+Rede Fácil
+Unidade
+Valmo Schneider & Cia LTDA/ Lotérica Schneider
+Endereço
+Rua 15 de Novembro Nº 1443
+Bairro, cidade e UF
+Centro - Pirapó - RS
+Horário de atendimento
+3ª e 5ª das 08h00min as 12h00min
+
+[PTA]
+Piratininga – CENTRO
+Rede Fácil
+Unidade
+IMOBILIÁRIA PRINCIPAL
+Endereço
+RUA DOUTOR JOSÉ LISBOA Nº 39
+Bairro, cidade e UF
+CENTRO - Piratininga - SP
+CEP
+17.490-000
+Horário de atendimento
+Segunda a Sexta das 13h30 às 17h30
+
+[PTA]
+Pitangueiras – JARDIM PAULISTA
+Rede Fácil
+Unidade
+CASA WEG
+Endereço
+RUA EUCLIDES ZANINI CALDAS Nº 552
+Bairro, cidade e UF
+JARDIM PAULISTA - Pitangueiras - SP
+CEP
+14750-157
+Horário de atendimento
+Segunda á Sexta das 08h às 12h e das 13h às 17h
+
+[RGE]
+Planalto – Centro
+Rede Fácil
+Unidade
+ALL Telecomunicações Ltda - ME
+Endereço
+Av. Duque de Caxias Nº 776 sala 3B
+Bairro, cidade e UF
+Centro - Planalto - RS
+Horário de atendimento
+2ª a 6ª das 13h30min as 17h30min
+
+[PTA]
+Poloni – CENTRO
+Rede Fácil
+Unidade
+POINT DIGITAL
+Endereço
+RUA SÃO PAULO Nº 237
+Bairro, cidade e UF
+CENTRO - Poloni - SP
+CEP
+15.160-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Pompéia – CENTRO
+Rede Fácil
+Unidade
+GOMES & SELOTTO LTDA ME
+Endereço
+RUA FRANCISCO MARQUES BEATO Nº 99
+Bairro, cidade e UF
+CENTRO - Pompéia - SP
+CEP
+17.580-971
+Horário de atendimento
+Segunda à Sexta das 08h às 12h e das 13h às 17h
+
+[PTA]
+Pongaí – CENTRO
+Rede Fácil
+Unidade
+PIRES & AZENHA LTDA - EPP
+Endereço
+RUA DR. LUIS PAGANI Nº 314
+Bairro, cidade e UF
+CENTRO - Pongaí - SP
+CEP
+16.660-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[PTA]
+Pontal – CENTRO
+Rede Fácil
+Unidade
+ABBBUD CREDITOS E SEGUROS LTDA - ME
+Endereço
+Rua Aprígio de Araujo Nº 401
+Bairro, cidade e UF
+CENTRO - Pontal - SP
+CEP
+14.180-000
+Horário de atendimento
+Segunda á Sexta das 08h00 às 12h00 13h00 às 17h00
+
+[RGE]
+Ponte Preta – Centro
+Rede Fácil
+Unidade
+L & B Variedades e Presentes LTDA
+Endereço
+Rua Fidelio Berto Nº 380 Sala 01
+Bairro, cidade e UF
+Centro - Ponte Preta - RS
+Horário de atendimento
+2ª a 5ª das 08h30min as 10h30min
+
+[RGE]
+Portão – Centro
+Rede Fácil
+Unidade
+Banca Brasil LTDA
+Endereço
+Av. Brasil, 578
+Bairro, cidade e UF
+Centro - Portão - RS
+Horário de atendimento
+2ª a 6ª das 08h30min às 12h00min e das 13h30min às 18h00min
+
+[PIR]
+Porto Feliz – Centro
+Rede Fácil
+Unidade
+GROUIP TASK
+Endereço
+Rua Luiz Antonio de Carvalho Nº130
+Bairro, cidade e UF
+Centro - Porto Feliz - SP
+CEP
+18540-007
+Horário de atendimento
+Segunda a Sexta das 7h30 às 12h30  e 13h30 às 16h30
+
+[PIR]
+Porto Feliz – Vila Alcalá
+Rede Fácil
+Unidade
+PAPIRO ELETRO
+Endereço
+Rua Monsenhor Seckle Nº 336
+Bairro, cidade e UF
+Vila Alcalá - Porto Feliz - SP
+CEP
+18540-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00 e das 13h00 às 17h00
+
+[RGE]
+Porto Lucena – Centro
+Rede Fácil
+Unidade
+Libardoni dos Santos & Cia LTDA
+Endereço
+Praça Don Luiz Felipe de Nadal N° 93
+Bairro, cidade e UF
+Centro - Porto Lucena - RS
+Horário de atendimento
+2ª a 5ª das 09h00min as 11h00min
+
+[RGE]
+Porto Mauá – Centro
+Rede Fácil
+Unidade
+Escritório Contábil Mauá
+Endereço
+Rua Uruguai Nº 262
+Bairro, cidade e UF
+Centro - Porto Mauá - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 10h00min
+
+[RGE]
+Porto Vera Cruz – Centro
+Rede Fácil
+Unidade
+Valdemar Osinski ME/Bazar do Mala
+Endereço
+Rua do Porto Nº 131 sala 03
+Bairro, cidade e UF
+Centro - Porto Vera Cruz - RS
+Horário de atendimento
+3ª a 6ª das 15h00min as 17h00min
+
+[RGE]
+Porto Xavier – Centro
+Rede Fácil
+Unidade
+Ferragens Kohl
+Endereço
+Av. Julio de Castilhos Nº 481
+Bairro, cidade e UF
+Centro - Porto Xavier - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[PTA]
+Potirendaba – Centro
+Rede Fácil
+Unidade
+Uga Escritório Rural
+Endereço
+Rua Cônego Teodoro Béa, Nº 1230
+Bairro, cidade e UF
+Centro - Potirendaba - SP
+CEP
+15105-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Pradópolis – CENTRO
+Rede Fácil
+Unidade
+ELETROSHOP
+Endereço
+RUA SÃO MARTINHO Nº 1014
+Bairro, cidade e UF
+CENTRO - Pradópolis - SP
+CEP
+14.850-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PIR]
+Praia Grande – Boqueirão
+Agência CPFL
+Endereço
+Rua Oswaldo De Oliveira Nº 152
+Bairro, cidade e UF
+Boqueirão - Praia Grande - SP
+CEP
+11701-120
+Horário de atendimento
+Segunda a Sexta das 08h00 às 16h00
+
+[PTA]
+Pratânia – CENTRO
+Rede Fácil
+Unidade
+INFOCELL
+Endereço
+R. OTACILIO NOGUEIRA Nº 341
+Bairro, cidade e UF
+CENTRO - Pratânia - SP
+CEP
+18.660-040
+Horário de atendimento
+Segunda à Sexta das 09h00 às 13h00
+
+[PTA]
+Presidente Alves – JARDIM COLINA DO SOL I
+Rede Fácil
+Endereço
+R. MESSIAS THOMAS DE PAIVA N°45
+Bairro, cidade e UF
+JARDIM COLINA DO SOL I - Presidente Alves - SP
+CEP
+16.670-576
+Horário de atendimento
+Segunda à Sexta das 14h às 18h
+
+[RGE]
+Presidente Lucena – Centro
+Rede Fácil
+Unidade
+Conveniado - Eletro Comercial Enzweiler Ltda
+Endereço
+Av. Presidente Lucena Nº 3984
+Bairro, cidade e UF
+Centro - Presidente Lucena - RS
+Horário de atendimento
+2ª e 4ª das 07h30min às 11h30min
+
+[PTA]
+Promissão – CENTRO
+Rede Fácil
+Unidade
+HIDRAULICA PEIXOTO
+Endereço
+RUA SAUDAD Nº 193
+Bairro, cidade e UF
+CENTRO - Promissão - SP
+CEP
+16.370-000
+Horário de atendimento
+Segunda à Sexta das 08h às12h E 13h ás 17h
+
+[RGE]
+Protasio Alves – Centro
+Rede Fácil
+Unidade
+Ideal Materiais de Construção Ltda ME
+Endereço
+Av. Caetano Peluso Nº 378
+Bairro, cidade e UF
+Centro - Protasio Alves - RS
+Horário de atendimento
+2ª a 5ª das 08h30min as 10h30min
+
+[RGE]
+Putinga – Centro
+Rede Fácil
+Unidade
+Clavio Joao Mezzomo - ME/ Agropecuária Mezzomo
+Endereço
+Rua Duque de Caxias Nº 394
+Bairro, cidade e UF
+Centro - Putinga - RS
+Horário de atendimento
+3ª a 6ª das 08h00min as 10h00min
+
+[RGE]
+Quaraí – Centro
+Rede Fácil
+Unidade
+Lotérica Jaques
+Endereço
+AV Sete de Setembro, Nº 846, Loja
+Bairro, cidade e UF
+Centro - Quaraí - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min e 14h00min as 18h00min
+
+[RGE]
+Quatro Irmaõs – Centro
+Rede Fácil
+Unidade
+Inelci Lazzari/Agropecuaria Lazzari
+Endereço
+Rua Efrain Fichmann Nº 212
+Bairro, cidade e UF
+Centro - Quatro Irmaõs - RS
+Horário de atendimento
+2ª a 5ª das 13h30min as 15h30min
+
+[PTA]
+Queiroz – CENTRO
+Rede Fácil
+Unidade
+SUPERMERCADO CURY QUEIROZ LTDA - EPP
+Endereço
+AV. JOAQUIM FERREIRA GANDRA Nº 47 A
+Bairro, cidade e UF
+CENTRO - Queiroz - SP
+CEP
+17.590-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Quevedos – Centro
+Rede Fácil
+Unidade
+Art & Cor Papelaria
+Endereço
+Rua Humaita Nº 27
+Bairro, cidade e UF
+Centro - Quevedos - RS
+Horário de atendimento
+2ª e 6ª das 08h00min as 12h00min
+
+[PTA]
+Quintana – VILA CAMPANTE
+Rede Fácil
+Unidade
+HG Imóveis
+Endereço
+RUA CAMPOS SALES Nº 93
+Bairro, cidade e UF
+VILA CAMPANTE - Quintana - SP
+CEP
+17.670-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Quinze de Novembro – C
+Rede Fácil
+Unidade
+Casa do Eletricista/ Ivan Fabiano Rother - ME
+Endereço
+Rua Alberto Schimidt Nº 216
+Bairro, cidade e UF
+C - Quinze de Novembro - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 10h00min
+
+[PTA]
+Rafard – CENTRO
+Rede Fácil
+Unidade
+LUIS HENRIQUE GARCIA SANTOS - ME
+Endereço
+RUA MAURICIO ALLAIN Nº 162
+Bairro, cidade e UF
+CENTRO - Rafard - SP
+CEP
+13.370-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Redentora – Centro
+Rede Fácil
+Unidade
+INFE - INFORMÁTICA
+Endereço
+Av Constante Luis Gemelli Nº 149 1º andar
+Bairro, cidade e UF
+Centro - Redentora - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[PTA]
+Reginópolis – CENTRO
+Rede Fácil
+Unidade
+INFOTEC
+Endereço
+RUA DOS EXPEDICIONÁRIOS Nº 356
+Bairro, cidade e UF
+CENTRO - Reginópolis - SP
+CEP
+17.190-00
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Relvado – Centro
+Rede Fácil
+Unidade
+Conveniado - Comercial Polesi Rede Forte
+Endereço
+Av. Independencia Nº 313
+Bairro, cidade e UF
+Centro - Relvado - RS
+Horário de atendimento
+2ª e 4ª das 08h00min às 12h00min
+
+[PTA]
+Restinga – CENTRO
+Rede Fácil
+Endereço
+RUA CEL. AMÉLIO ROSA, 60 - SALA 03
+Bairro, cidade e UF
+CENTRO - Restinga - SP
+CEP
+14.430-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Ribeirão Bonito – CENTRO
+Rede Fácil
+Unidade
+NESTOR PAULO OPRINI - ME
+Endereço
+AV. PRIMAVERA Nº 207
+Bairro, cidade e UF
+CENTRO - Ribeirão Bonito - SP
+CEP
+13.580-000
+Horário de atendimento
+Segunda à Sexta das 08h00 às 12h00
+
+[STA]
+Ribeirão Claro – Centro
+Rede Fácil
+Unidade
+TESLA ENGENHARIA
+Endereço
+Rua Expedicionário N° 668
+Bairro, cidade e UF
+Centro - Ribeirão Claro - SP
+CEP
+86410-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00
+
+[PTA]
+Ribeirão Corrente – CENTRO
+Rede Fácil
+Unidade
+ELETRO OLIVEIRA
+Endereço
+RUA MARECHAL DEODORO Nº 842
+Bairro, cidade e UF
+CENTRO - Ribeirão Corrente - SP
+CEP
+14.445-000
+Horário de atendimento
+Segunda à Sexta das 08h às 10h
+
+[PTA]
+Ribeirão Preto – Independencia
+Agência CPFL
+Endereço
+Av. Cavalheiro P. Innechi Nº 888
+Bairro, cidade e UF
+Independencia - Ribeirão Preto - SP
+CEP
+14.076-010
+Horário de atendimento
+Segunda à Sexta das 08h às 16h
+
+[PTA]
+Rifaina – CENTRO
+Rede Fácil
+Unidade
+MULTI MATERIAIS E PESCA
+Endereço
+RUA PADRE CESAR GARDINI Nº 400
+Bairro, cidade e UF
+CENTRO - Rifaina - SP
+CEP
+14.490-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Rincão – CENTRO
+Rede Fácil
+Unidade
+ESCRITORIO SÃO PAULO - RINCÃO
+Endereço
+RUA VINTE E UM DE NOVEMBRO Nº 354
+Bairro, cidade e UF
+CENTRO - Rincão - SP
+CEP
+14.830-000
+Horário de atendimento
+Segunda à Sexta das 7h45 às 11h45 e 13h às 15h
+
+[PTA]
+Rio das Pedras – PARQUE CAMBARÁ
+Rede Fácil
+Unidade
+COPEL
+Endereço
+RUA SÃO VICENTE DA PAULA Nº 623
+Bairro, cidade e UF
+PARQUE CAMBARÁ - Rio das Pedras - SP
+CEP
+13.390-000
+Horário de atendimento
+Segunda a Sexta das 08h às 16h
+
+[RGE]
+Rio dos Indios – Centro
+Rede Fácil
+Unidade
+SUPERMERCADO ANZILIERO
+Endereço
+Rua Romano Padoan Nº 255
+Bairro, cidade e UF
+Centro - Rio dos Indios - RS
+Horário de atendimento
+2ª e 4ª das 8h00min as 12h00min
+
+[RGE]
+Rio Pardo – Centro
+Rede Fácil
+Unidade
+Mag Delicias e Conveniências / Magda R Reis Comercio de Delicias e Convênios Ltda
+Endereço
+Rua Almirante Alexandrino Nº 1014 Sala 1
+Bairro, cidade e UF
+Centro - Rio Pardo - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min e das 13h30min às 17h30min
+
+[RGE]
+Riozinho – Centro
+Rede Fácil
+Unidade
+J B Schmidt & Cia Ltda
+Endereço
+Av. Guerino Pandolfo Nº 373 Sala 01
+Bairro, cidade e UF
+Centro - Riozinho - RS
+Horário de atendimento
+2ª a 6ª das 13h30min as 17h30min
+
+[RGE]
+Roca Sales – Por do Sol
+Rede Fácil
+Unidade
+LOTERICA GB LTDA
+Endereço
+Rua Jacob Lang N° 180 Sala 02
+Bairro, cidade e UF
+Por do Sol - Roca Sales - RS
+Horário de atendimento
+2ª a 6ª das 13h30min às 17h30min
+
+[RGE]
+Rolante – Centro
+Rede Fácil
+Unidade
+Macke & Cia Ltda/Casa Macke
+Endereço
+Avenida Borges de Medeiros Nº 1989
+Bairro, cidade e UF
+Centro - Rolante - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 11h30min e das 13h30min as 18h00min
+
+[RGE]
+Ronda Alta – Centro
+Rede Fácil
+Unidade
+Di Domenico Mat de Construção Ltda
+Endereço
+Rua 15 de Novembro Nº 201
+Bairro, cidade e UF
+Centro - Ronda Alta - RS
+Horário de atendimento
+2ª a 6ª das 14h00min as 18h00min
+
+[RGE]
+Rondinha – Centro
+Rede Fácil
+Unidade
+Paulo Romanzini/Refrigeração e Instaladora Roma
+Endereço
+Av. Sarandi Nº 569 Sala 01
+Bairro, cidade e UF
+Centro - Rondinha - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[RGE]
+Roque Gonzales – Centro
+Rede Fácil
+Unidade
+Silveira Loterias LTDA/ Lotérica Portal da Sorte
+Endereço
+Av. Pirapó Nº 272 Sala 2
+Bairro, cidade e UF
+Centro - Roque Gonzales - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[RGE]
+Rosario do Sul – Centro
+Rede Fácil
+Unidade
+Rosul Comércio de Loterias LTDA.
+Endereço
+Rua João Brasil n°677
+Bairro, cidade e UF
+Centro - Rosario do Sul - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 16h00min
+
+[PTA]
+Rubiácea – CENTRO
+Rede Fácil
+Unidade
+PROLAR MOVEIS E ELETRODOMESTICOS
+Endereço
+RUA SIR ALEXANDER FLEMING Nº 59
+Bairro, cidade e UF
+CENTRO - Rubiácea - SP
+CEP
+16.750-000
+Horário de atendimento
+Segunda à Sexta das 08h às 10h
+
+[PTA]
+Sabino – CENTRO
+Rede Fácil
+Unidade
+GL MATERIAIS ELETRICOS E HIDRAULICOS
+Endereço
+AV. MARECHAL RONDON Nº 621
+Bairro, cidade e UF
+CENTRO - Sabino - SP
+CEP
+16.440-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[RGE]
+Sagrada Família – Centro
+Rede Fácil
+Unidade
+Zanon & Quequi - LTDA ME/ Lotérica Sagrada Família
+Endereço
+Av. Francisco Luiz Cardona Nº 1102
+Bairro, cidade e UF
+Centro - Sagrada Família - RS
+Horário de atendimento
+2ª a 5ª das 09h00min as 11h00min
+
+[RGE]
+Saldanha Marinho – Centro
+Rede Fácil
+Unidade
+GRUPO PICAPAU - KELLER / ONEIDE PAULO KELLER LTDA
+Endereço
+Rua Ana Birkhann Nº 142
+Bairro, cidade e UF
+Centro - Saldanha Marinho - RS
+Horário de atendimento
+2ª e 5ª das 13h30min às 17h30min
+
+[PTA]
+Sales Oliveira – CENTRO
+Rede Fácil
+Unidade
+RG INFORMÁTICA
+Endereço
+AV. DOM PEDRO II Nº 309
+Bairro, cidade e UF
+CENTRO - Sales Oliveira - SP
+CEP
+SALES
+Horário de atendimento
+Segunda à Sexta das 08h00 às 12h00
+
+[PTA]
+Saltinho – CENTRO
+Rede Fácil
+Unidade
+JK NEGOCIOS IMOBILIÁRIOS
+Endereço
+RUA JOAQUIM MENDES PEREIRA Nº 747
+Bairro, cidade e UF
+CENTRO - Saltinho - SP
+CEP
+13.440-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[PIR]
+Salto – Centro
+Rede Fácil
+Unidade
+VIP ASSESSORIA EMPRESARIAL LTDA ME
+Endereço
+Rua Vinte e Quatro de Outubro, 676
+Bairro, cidade e UF
+Centro - Salto - SP
+CEP
+13320-250
+Horário de atendimento
+de Segunda a Sexta das 8h00 às 16h00
+
+[PIR]
+Salto de Pirapora – Centro
+Rede Fácil
+Unidade
+AZUL EMPRÉSTIMOS
+Endereço
+Rua Manoel Moreira Farrapo Nº 24
+Bairro, cidade e UF
+Centro - Salto de Pirapora - SP
+CEP
+18160-065
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00 e das 13h00 às 17h00
+
+[RGE]
+Salto Do Jacuí – Centro
+Rede Fácil
+Unidade
+José Armando Dambrós/ Instalart
+Endereço
+Av. Pio Xll Nº 1564 Sala 01
+Bairro, cidade e UF
+Centro - Salto Do Jacuí - RS
+Horário de atendimento
+2° a 6° das 13h30min as 17h30min
+
+[RGE]
+Salvador das Missões – Centro
+Rede Fácil
+Unidade
+Lunkes & Backes Ltda/Comercial Avenida
+Endereço
+Av. Independencia Nº 346
+Bairro, cidade e UF
+Centro - Salvador das Missões - RS
+Horário de atendimento
+3ª a 6ª das 08h30min as 10h30min
+
+[RGE]
+Sananduva – São José Operário
+Rede Fácil
+Unidade
+Agro ZZ / AgroZZ Com de Insumos Agricolas Ltda
+Endereço
+Av. Rio Branco Nº 1457
+Bairro, cidade e UF
+São José Operário - Sananduva - RS
+Horário de atendimento
+2ª a 6ª das 13h00min as 17h00min
+
+[PTA]
+Santa Adélia – CENTRO
+Rede Fácil
+Unidade
+CASA VERDE MATERIAIS PARA CONSTRUÇÃO
+Endereço
+RUA CAMPOS SALES Nº 49
+Bairro, cidade e UF
+CENTRO - Santa Adélia - SP
+CEP
+15.950-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[PTA]
+Santa Bárbara d´Oeste – CENTRO
+Rede Fácil
+Unidade
+LOJA NEGOCIO CERTO
+Endereço
+RUA XV DE NOVEMBRO N° 517
+Bairro, cidade e UF
+CENTRO - Santa Bárbara d´Oeste - SP
+Horário de atendimento
+segunda a sexta-feira, das 9hs às 17hs.
+
+[RGE]
+Santa Barbara Do Sul – Centro
+Rede Fácil
+Unidade
+Eunice Bollico dos Santos LTDA / Ponto Mix JB
+Endereço
+Av. Coronel Victor Dumoncel, N° 1088, Sala B
+Bairro, cidade e UF
+Centro - Santa Barbara Do Sul - RS
+Horário de atendimento
+2ª a 6ª das 13h30min às 17h30min
+
+[PTA]
+Santa Cruz da Esperança – CENTRO
+Rede Fácil
+Unidade
+DEPOSITO SANTA CRUZ
+Endereço
+RUA ANGELINA REGHNI FONTANETTI Nº 390
+Bairro, cidade e UF
+CENTRO - Santa Cruz da Esperança - SP
+CEP
+14.250-000
+Horário de atendimento
+Segunda à Sexta das 08h às 10h.
+
+[STA]
+Santa Cruz do Rio Pardo – Centro
+Rede Fácil
+Unidade
+SUPER LUZ
+Endereço
+Rua Simao Cabral Nº 111
+Bairro, cidade e UF
+Centro - Santa Cruz do Rio Pardo - SP
+CEP
+1890-053
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00 -13h00 às 17h00
+
+[RGE]
+Santa Cruz do Sul – Independência
+Agência RGE
+Endereço
+Rua Ruy Aloísio Kaercher Nº 150
+Bairro, cidade e UF
+Independência - Santa Cruz do Sul - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min e das 13h00min às 17h00min
+
+[PTA]
+Santa Ernestina – CENTRO
+Rede Fácil
+Unidade
+JOVENET
+Endereço
+RUA VINTE E UM DE MARÇO, 75
+Bairro, cidade e UF
+CENTRO - Santa Ernestina - SP
+CEP
+15.970-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h.
+
+[PTA]
+Santa Lúcia – JD NOVA SANTA LUCIA
+Rede Fácil
+Unidade
+L. L. HIDRÁULICA E ELÉTRICA
+Endereço
+RUA MARIO PAVAN Nº 171
+Bairro, cidade e UF
+JD NOVA SANTA LUCIA - Santa Lúcia - SP
+CEP
+14.825-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h.
+
+[RGE]
+Santa Maria – Centro
+Agência RGE
+Endereço
+AV. Medianeira Nº 1092 Loja
+Bairro, cidade e UF
+Centro - Santa Maria - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 16h00min (SEM FECHAR AO MEIO-DIA)
+
+[PTA]
+Santa Maria da Serra – CENTRO
+Rede Fácil
+Unidade
+2C TINTAS E MATERIAIS PARA CONSTRUÇÃO LTDA
+Endereço
+R. CARLOS GOMES Nº 175
+Bairro, cidade e UF
+CENTRO - Santa Maria da Serra - SP
+CEP
+17.370-000
+Horário de atendimento
+Segunda à Sexta das 13h00 às 17h00
+
+[RGE]
+Santa Maria do Herval – Centro
+Rede Fácil
+Unidade
+Conveniado - Bazar e Lotérica Ponto Certo
+Endereço
+Rua 12 de Maio Nº 541
+Bairro, cidade e UF
+Centro - Santa Maria do Herval - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min
+
+[RGE]
+Santa Rosa – Centro
+Rede Fácil
+Unidade
+Pellenz Engenharia Eletrica
+Endereço
+Rua Minas Gerais N° 690 Sala 1
+Bairro, cidade e UF
+Centro - Santa Rosa - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min e 13h30min às 17h30min
+
+[PTA]
+Santa Rosa de Viterbo – CENTRO
+Rede Fácil
+Unidade
+SOLUBANK SOLUCOES BANCARIAS
+Endereço
+RUA GUAPORE N° 17 B
+Bairro, cidade e UF
+CENTRO - Santa Rosa de Viterbo - SP
+CEP
+14.270-000
+Horário de atendimento
+Segunda á Sexta das 08h às 12h e das 13h às 17h
+
+[RGE]
+Santa Tereza – Centro
+Rede Fácil
+Unidade
+Supermercado Remus LTDA - ME
+Endereço
+Rua Giosue Bardin Nº 282
+Bairro, cidade e UF
+Centro - Santa Tereza - RS
+Horário de atendimento
+2ª a 5ª das 13h30min as 15h30min
+
+[RGE]
+Santana da Boa Vista – Centro
+Rede Fácil
+Unidade
+Conveniado - Comercial Santana Sul
+Endereço
+Av. José Pedro da Rosa Nº 261
+Bairro, cidade e UF
+Centro - Santana da Boa Vista - RS
+Horário de atendimento
+2ª a 6ª das 13h30min às 17h30min
+
+[RGE]
+Santana do Livramento – Centro
+Rede Fácil
+Unidade
+IMOVEIS LEVY / LEVY NEGOCIOS IMOBILIARIOS LTDA
+Endereço
+Rua dos Andradas Nº 1209 Sala 01
+Bairro, cidade e UF
+Centro - Santana do Livramento - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min e 13h00min as 17h00min
+
+[RGE]
+Santiago – Centro
+Rede Fácil
+Unidade
+Santos & Moor Ltda
+Endereço
+Rua Bento Gonçalves, N° 961
+Bairro, cidade e UF
+Centro - Santiago - RS
+Horário de atendimento
+2ª a 6ª das 08h30min às 12h00min e 13h30min às 18h00min
+
+[RGE]
+Santo Ângelo – Pippi
+Agência RGE
+Endereço
+Av. Sagrada Familia Nº 1411
+Bairro, cidade e UF
+Pippi - Santo Ângelo - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min e 13h00min às 17h00min
+
+[PTA]
+Santo Antônio da Alegria – CENTRO
+Rede Fácil
+Unidade
+ESMERALDA CONSTRUÇÃO
+Endereço
+RUA EDUARDO BELUTI Nº 577
+Bairro, cidade e UF
+CENTRO - Santo Antônio da Alegria - SP
+CEP
+14.390-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Santo Antônio do Aracanguá – RES. SÃO FRANCISCO DE ASSIS
+Rede Fácil
+Unidade
+AGROMIX - Materiais Elétricos, Hidráulicos, Agrícolas e Agropecuários
+Endereço
+AV. MARGINAL Nº 49
+Bairro, cidade e UF
+RES. SÃO FRANCISCO DE ASSIS - Santo Antônio do Aracanguá - SP
+CEP
+16.130-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[PTA]
+Santo Antônio do Jardim – CENTRO
+Rede Fácil
+Unidade
+WE4YOU EDUCATION
+Endereço
+RUA VEREADOR ANTENOR MASSONIC, 62
+Bairro, cidade e UF
+CENTRO - Santo Antônio do Jardim - SP
+CEP
+13.995-000
+Horário de atendimento
+Segunda à Sexta das 13:00hs às 17:00hs
+
+[RGE]
+Santo Antônio do Palma – Centro
+Rede Fácil
+Unidade
+Maristela Spibida Cecchetti - ME/ Magia Informática
+Endereço
+Rua Luiz Spolti Nº 665 Sala 01
+Bairro, cidade e UF
+Centro - Santo Antônio do Palma - RS
+Horário de atendimento
+3ª a 6ª das 08h00min as 10h00min
+
+[RGE]
+Santo Augusto – Centro
+Rede Fácil
+Unidade
+Luti Materiais Hidroeletricos Ltda
+Endereço
+Av. Central Nº 9
+Bairro, cidade e UF
+Centro - Santo Augusto - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[RGE]
+Santo Cristo – Centro
+Rede Fácil
+Unidade
+Escritório Ost LTDA - ME
+Endereço
+RUA DOM PEDRO II Nº 2156
+Bairro, cidade e UF
+Centro - Santo Cristo - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[PTA]
+Santópolis do Aguapeí – CENTRO
+Rede Fácil
+Unidade
+ROGERIO BECHARA MARCOS ME
+Endereço
+AV. ANTONIO FRANCISCO DOS SANTOS JUNIOR Nº 300
+Bairro, cidade e UF
+CENTRO - Santópolis do Aguapeí - SP
+CEP
+16.240-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[PIR]
+Santos – Embaré
+Agência CPFL
+Endereço
+Av. Pedro Lessa, 2682
+Bairro, cidade e UF
+Embaré - Santos - SP
+CEP
+11025-002
+Horário de atendimento
+Segunda a Sexta das 08h00 às 16h00
+
+[RGE]
+São Borja – Centro
+Rede Fácil
+Unidade
+T. F. Cassal Serviços Administrativos Ltda
+Endereço
+Av Julio Trois, Nº 1004, Sala 2
+Bairro, cidade e UF
+Centro - São Borja - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min e das 13h00min às 17h00min
+
+[PTA]
+São Carlos – Jd. Nova São Carlos
+Agência CPFL - Rede Fácil
+Endereço
+Rua Raimundo Correa Nº 1747
+Bairro, cidade e UF
+Jd. Nova São Carlos - São Carlos - SP
+CEP
+13.570-591
+Horário de atendimento
+Segunda à Sexta das 08h00 às 16h00
+
+[RGE]
+Sao Domingos do Sul – Centro
+Rede Fácil
+Unidade
+Escritório Contabilidade Cerbaro LTDA
+Endereço
+Av Luiz Benvegnu Nº 480
+Bairro, cidade e UF
+Centro - Sao Domingos do Sul - RS
+Horário de atendimento
+2ª a 5ª das 13h00min as 15h0min
+
+[RGE]
+São Francisco de Assis – Centro
+Rede Fácil
+Unidade
+LEONISIO BERNARDI LANCANOVA/ FERRAGEM ASSISENSE
+Endereço
+Av. Farroupilha Nº 1556
+Bairro, cidade e UF
+Centro - São Francisco de Assis - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min
+
+[RGE]
+São Francisco de Paula – Centro
+Rede Fácil
+Unidade
+PROTEGE SERRA COMERCIO VAREJISTA DE EQUIPAMENTOS DE SEGURANCA/ PROTEGE SERRA
+Endereço
+Rua Assis Brasil Nº 10 Sala 07
+Bairro, cidade e UF
+Centro - São Francisco de Paula - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min e das 13h30min as 17h30min
+
+[RGE]
+São Gabriel – Centro
+Rede Fácil
+Unidade
+Mixx Distribuidora E Atacadista
+Endereço
+Rua Coronel Tristão Pinto, Nº 644
+Bairro, cidade e UF
+Centro - São Gabriel - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 16h00min (SEM FECHAR AO MEIO DIA)
+
+[RGE]
+São João da Urtiga – Centro
+Rede Fácil
+Unidade
+Mercado Frizon Ltda
+Endereço
+Rua Prof. Zeferino Nº 1367
+Bairro, cidade e UF
+Centro - São João da Urtiga - RS
+Horário de atendimento
+2ª a 6ª das 13h30min as 17h30min - durante o período de 05/01/2027 a 09/01/2027 não haverá atendimento.
+
+[PTA]
+São Joaquim da Barra – CENTRO
+Rede Fácil
+Unidade
+IMOBILIÁRIA MONTE LÍBANO
+Endereço
+RUA GOIAS Nº 979
+Bairro, cidade e UF
+CENTRO - São Joaquim da Barra - SP
+CEP
+14.600-000
+Horário de atendimento
+Segunda á Sexta das 08h às 12h e das 13h às 17h
+
+[RGE]
+São Jorge – Centro
+Rede Fácil
+Unidade
+Movelsat Equipamentos para Comunicações LTDA- ME
+Endereço
+Avenida dos Imigrantes Nº 158 Sala 01
+Bairro, cidade e UF
+Centro - São Jorge - RS
+Horário de atendimento
+2ª a 5ª das 15h30min as 17h30min
+
+[PTA]
+São José da Bela Vista – CENTRO
+Rede Fácil
+Unidade
+TEND TUDO MATERIAIS PARA CONSTRUÇÃO
+Endereço
+AV. CAPITÃO ANSELMO DINIZ Nº 1173
+Bairro, cidade e UF
+CENTRO - São José da Bela Vista - SP
+CEP
+14.440-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+São Jose das Missões – Centro
+Rede Fácil
+Unidade
+TERRAPLENAGEM SAO JOSE/AG Móveis
+Endereço
+Av. 20 de março Nº 1157
+Bairro, cidade e UF
+Centro - São Jose das Missões - RS
+Horário de atendimento
+2ª a 5ª das 16h00min as 18h00min
+
+[RGE]
+São José do Hortêncio – Centro
+Rede Fácil
+Unidade
+Conveniado - Bazar São José
+Endereço
+Rua 20 Nº 53
+Bairro, cidade e UF
+Centro - São José do Hortêncio - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min
+
+[RGE]
+Sao José do Inhacorá – Centro
+Rede Fácil
+Unidade
+Eduardo Francisco Leidens & CIA LTDA/ Lotérica São José
+Endereço
+Rua Emilio Muller Nº 801 Sala 01
+Bairro, cidade e UF
+Centro - Sao José do Inhacorá - RS
+Horário de atendimento
+2ª a 5ª das 15h00min as 17h00min
+
+[RGE]
+São José do Ouro – São Francisco
+Rede Fácil
+Unidade
+Bom Gosto Agropecuária Ltda
+Endereço
+AV Antônio Finco Nº 277 Sala 02
+Bairro, cidade e UF
+São Francisco - São José do Ouro - RS
+Horário de atendimento
+2ª a 6ª das 13h30min as 17h30min
+
+[STA]
+São José do Rio Pardo – Centro
+Rede Fácil
+Unidade
+VB IMÓVEIS
+Endereço
+Rua Francisquinho Dias Nº 563
+Bairro, cidade e UF
+Centro - São José do Rio Pardo - SP
+CEP
+13720-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00 e das 13h00 às 17h00
+
+[PTA]
+São José do Rio Preto – Nova Redentora
+Agência CPFL
+Endereço
+Rua Roberto Simonsen Nº 53
+Bairro, cidade e UF
+Nova Redentora - São José do Rio Preto - SP
+CEP
+15.090-120
+Horário de atendimento
+Segunda à Sexta das 8h às 16h
+
+[RGE]
+São José do Sul – Centro
+Rede Fácil
+Unidade
+E J LUDWING CONTABILIDADE
+Endereço
+RUA EDMUNDO LOTHARIO KUNRATH, 35, SALA 2
+Bairro, cidade e UF
+Centro - São José do Sul - RS
+Horário de atendimento
+3ª das 08h00min às 12h00min e 6° 13h30min às 17h30min
+
+[RGE]
+Sao Jose dos Ausentes – Centro
+Rede Fácil
+Unidade
+Amaral Comercio de Equipamentos de Informatica Ltda ME/Amaral Informática
+Endereço
+Av Ismeia Batista Ribeiro Velho Nº 798 Sala 01
+Bairro, cidade e UF
+Centro - Sao Jose dos Ausentes - RS
+Horário de atendimento
+2ª a 6ª das 09h30min as 11h30min das 15h00min as 17h00min
+
+[RGE]
+São Leopoldo – Centro
+Agência RGE
+Endereço
+Rua Presidente Roosevelt Nº 68
+Bairro, cidade e UF
+Centro - São Leopoldo - RS
+Horário de atendimento
+2ª a 6ª das 08h0min às 15h00min (SEM FECHAR AO MEIO-DIA)
+
+[RGE]
+São Luiz Gonzaga – Centro
+Rede Fácil
+Unidade
+Pizzuti Materiais Eletricos LTDA
+Endereço
+Rua Primeiro de Março Nº 2420
+Bairro, cidade e UF
+Centro - São Luiz Gonzaga - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min e das 14h00min as 18h00min
+
+[PTA]
+São Manuel – CENTRO
+Rede Fácil
+Unidade
+PREDILAR PROJETOS E CONSTRUÇÕES
+Endereço
+Rua Duque de Caxias, 497
+Bairro, cidade e UF
+CENTRO - São Manuel - SP
+CEP
+18.650-025
+Horário de atendimento
+Segunda à Sexta das 08h as 12h e das 13h as 17h
+
+[RGE]
+São Marcos – Henrique Pante
+Rede Fácil
+Unidade
+Power Eletric Oficina Eletrônica LTDA
+Endereço
+AV Conego Joao Marchesi Nº 67
+Bairro, cidade e UF
+Henrique Pante - São Marcos - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 11h45min e das 13h30min às 17h45min
+
+[RGE]
+São Martinho – Centro
+Rede Fácil
+Unidade
+Casarão Mat Const Ltda
+Endereço
+Av. Getulio Vargas Nº 516
+Bairro, cidade e UF
+Centro - São Martinho - RS
+Horário de atendimento
+2ª a 6ª das 13h45min as 17h45min
+
+[RGE]
+São Martinho da Serra – Centro
+Rede Fácil
+Unidade
+Conveniado - Ferragem Scremin
+Endereço
+Av. Vinte Quatro de Janeiro Nº 835
+Bairro, cidade e UF
+Centro - São Martinho da Serra - RS
+Horário de atendimento
+2ª e 4ª das 08h00min às 12h00min
+
+[STA]
+São Miguel Arcanjo – Centro
+Rede Fácil
+Unidade
+B. FILHO IMOVEIS ASSESSORIA IMOBILIARIA
+Endereço
+Rua Coronel Fernando Prestes, Nº 662
+Bairro, cidade e UF
+Centro - São Miguel Arcanjo - SP
+CEP
+18230-000
+Horário de atendimento
+Segunda a Sexta das 08h00 as 12h00 e das 13h00 as 17h:00
+
+[RGE]
+São Nicolau – Centro
+Rede Fácil
+Unidade
+Claudia Denis Garcia Martins - ME/Compre Bem
+Endereço
+Rua Salvador Pinheiro Machado Nº 1131
+Bairro, cidade e UF
+Centro - São Nicolau - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 10h00min e das 14h00min as 16h00min
+
+[RGE]
+São Paulo Das Missões – Centro
+Rede Fácil
+Unidade
+Ferragens Thomas/ Jaime Scherer Thomas ME
+Endereço
+Rua São Francisco Nº 375
+Bairro, cidade e UF
+Centro - São Paulo Das Missões - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 09h00min e das 16h00min as 17h00min
+
+[PTA]
+São Pedro – SANTA CRUZ
+Rede Fácil
+Unidade
+BRAGANHOLO & BRAGANHOLO COM MAT ELTRICOS
+Endereço
+RUA VERÍSSIMO PRADO Nº 548
+Bairro, cidade e UF
+SANTA CRUZ - São Pedro - SP
+CEP
+18.650-000
+Horário de atendimento
+Segunda à Sexta das 08h às 16h
+
+[RGE]
+São Pedro das Missões – Centro
+Rede Fácil
+Unidade
+Velci Pedro Appelt Antunes/Ponto Útil
+Endereço
+Av. Brasil Nº s/n
+Bairro, cidade e UF
+Centro - São Pedro das Missões - RS
+Horário de atendimento
+2ª a 5ª das 16h00min as 18h00min
+
+[RGE]
+São Pedro do Butiá – Centro
+Rede Fácil
+Unidade
+Agroleite Comercio e Representações LTDA
+Endereço
+Av. Dr. Eugenio Frantz Nº 610 Sala 01
+Bairro, cidade e UF
+Centro - São Pedro do Butiá - RS
+Horário de atendimento
+3ª a 6ª das 10h00min as 12h00min
+
+[RGE]
+São Pedro do Sul – Centro
+Rede Fácil
+Unidade
+Rafael Bayer LTDA
+Endereço
+Rua Expedicionário Almeida Nº 763, Sala 01
+Bairro, cidade e UF
+Centro - São Pedro do Sul - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min
+
+[STA]
+São Pedro do Turvo – Centro
+Rede Fácil
+Unidade
+TEM TUDO PRESENTES
+Endereço
+Rua Sebastião Teixeira Coelho Nº 84-4
+Bairro, cidade e UF
+Centro - São Pedro do Turvo - SP
+CEP
+18940-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00
+
+[PIR]
+São Roque – Centro
+Rede Fácil
+Unidade
+AVENIDA PADRÕES DE ENERGIA
+Endereço
+Rua Barão de Piratininga Nº 162
+Bairro, cidade e UF
+Centro - São Roque - SP
+CEP
+18130-270
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00 e das 13h00 às 17h00
+
+[STA]
+São Sebastião da Grama – Centro
+Rede Fácil
+Unidade
+IMOBILIARIA MARCIA
+Endereço
+Rua Dos Ribeiros Nº 80
+Bairro, cidade e UF
+Centro - São Sebastião da Grama - SP
+CEP
+13790-063
+Horário de atendimento
+Segunda a Sexta das 13h00 às 17h00
+
+[RGE]
+São Sebastiao do Caí – Centro
+Rede Fácil
+Unidade
+Conveniado - Ewerling e Cia LTDA / Banca Brasil
+Endereço
+Rua Marechal Deodoro da Fonseca Nº 435
+Bairro, cidade e UF
+Centro - São Sebastiao do Caí - RS
+Horário de atendimento
+2ª a 6ª das 08h30min as 12h00min e das 13h00min as 17h30min
+
+[RGE]
+São Sepé – Centro
+Rede Fácil
+Unidade
+Conveniado - Eletrosseras
+Endereço
+Rua Sete de setembro Nº 896
+Bairro, cidade e UF
+Centro - São Sepé - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min e das 13h30min às 17h30min
+
+[PTA]
+São Simão – CENTRO
+Rede Fácil
+Unidade
+Rodrigues Lan House
+Endereço
+RUA EXPEDICIONÁRIOS Nº 461
+Bairro, cidade e UF
+CENTRO - São Simão - SP
+CEP
+14200-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+São Valentim – Centro
+Rede Fácil
+Unidade
+Minimercado Zanela/ Derlei Rodrigues de Moraes - ME
+Endereço
+Av. Castelo Branco Nº 208
+Bairro, cidade e UF
+Centro - São Valentim - RS
+Horário de atendimento
+2ª a 5ª das 09h00min as 11h00min
+
+[RGE]
+São Valentim do Sul – Centro
+Rede Fácil
+Unidade
+Super Fardo/ Alencar J.Fardo ME
+Endereço
+Rua Bento Gonçalves Nº 106
+Bairro, cidade e UF
+Centro - São Valentim do Sul - RS
+Horário de atendimento
+3ª a 6ª das 08h00min as 10h00min
+
+[RGE]
+São Valerio do Sul – Centro
+Rede Fácil
+Unidade
+JEDIELSON KREMER DE OLIVEIRA LTDA/ SUPERMERCADO EBENEZER
+Endereço
+Av. Osvaldo Elautério Leite Nº 251.
+Bairro, cidade e UF
+Centro - São Valerio do Sul - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 10h00min
+
+[RGE]
+São Vendelino – Centro
+Rede Fácil
+Unidade
+Conveniado - LVD ARTUS MATERIAIS DE CONSTRUCAO/ ARTUS MATERIAS DE CONSTRUCAO
+Endereço
+Rua Conego Caspary Nº 565 Sala 05
+Bairro, cidade e UF
+Centro - São Vendelino - RS
+Horário de atendimento
+2ª e 3ª das 07h15min às 11h15min
+
+[PIR]
+São Vicente – Centro
+Agência CPFL
+Endereço
+Rua José Bonifácio Nº 89
+Bairro, cidade e UF
+Centro - São Vicente - SP
+CEP
+11310-0130
+Horário de atendimento
+Segunda a Sexta das 08h00 às 16h00
+
+[PIR]
+São Vicente – Jd. Irmã Dolores
+Rede Fácil
+Endereço
+Av. Quarentenário, Nº 100
+Bairro, cidade e UF
+Jd. Irmã Dolores - São Vicente - SP
+CEP
+11347-520
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00 e das 13h00 às 17h00
+
+[RGE]
+São Vicente do Sul – Centro
+Rede Fácil
+Unidade
+Conveniado - Aurora Vidraçaria
+Endereço
+Rua Brasil Nº 792
+Bairro, cidade e UF
+Centro - São Vicente do Sul - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min
+
+[RGE]
+Sapiranga – Centro
+Rede Fácil
+Unidade
+Conveniado - Net House Informática
+Endereço
+AV. Joao Correa, 919, Sala 06
+Bairro, cidade e UF
+Centro - Sapiranga - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 16h00min (SEM FECHAR AO MEIO-DIA)
+
+[RGE]
+Sapucaia do Sul – Piratini
+Rede Fácil
+Unidade
+NET HOUSE INFORMATICA LTDA
+Endereço
+Rua Silvio Sanson Nº 797
+Bairro, cidade e UF
+Piratini - Sapucaia do Sul - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 16h00min (SEM FECHAR AO MEIO-DIA)
+
+[RGE]
+Sarandi – Centro
+Rede Fácil
+Unidade
+CAIO MATERIAIS ELÉTRICOS - Luiz Carlos Mari & Cia Ltda
+Endereço
+Rua Sete de Setembro N° 1016
+Bairro, cidade e UF
+Centro - Sarandi - RS
+Horário de atendimento
+2ª a 6ª das 08h30min às 12h00min e das 13:30min às 18:00min
+
+[STA]
+Sarapuí – Centro
+Rede Fácil
+Unidade
+BASTOS ACESSORIA
+Endereço
+Rua Dr. Leoncio Pinheiro Nº 178
+Bairro, cidade e UF
+Centro - Sarapuí - SP
+CEP
+18225-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00
+
+[STA]
+Sarutaiá – Centro
+Rede Fácil
+Unidade
+ORIENTAL PRESENTES
+Endereço
+Rua Catarina Milani Malully Nº 46 B
+Bairro, cidade e UF
+Centro - Sarutaiá - SP
+CEP
+18840-000
+Horário de atendimento
+Terça a Sexta das 14h00 às 16h00
+
+[RGE]
+Seberi – Boca da Picada
+Rede Fácil
+Unidade
+Gelson Vargas e Cia Ltda - Vargas Hidráulico e Elétrico
+Endereço
+Av. General Flores da Cunha Nº 1922
+Bairro, cidade e UF
+Boca da Picada - Seberi - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[RGE]
+Sede Nova – Centro
+Rede Fácil
+Unidade
+Constrular Casa E Construcao Ltda
+Endereço
+Av Frederico Westphalen Nº 55
+Bairro, cidade e UF
+Centro - Sede Nova - RS
+Horário de atendimento
+3ª a 6ª das 15h30min as 17h30min
+
+[RGE]
+Segredo – Centro
+Rede Fácil
+Unidade
+Conveniado - Ferrari Motos
+Endereço
+Rua dos Imigrantes Nº 1394
+Bairro, cidade e UF
+Centro - Segredo - RS
+Horário de atendimento
+2ª e 4ª das 13h30min as 17h30min
+
+[RGE]
+Serafina Correa – Centro
+Rede Fácil
+Unidade
+Sigma Soluções Eletromecânicas
+Endereço
+Av. 25 De Julho Nº 320
+Bairro, cidade e UF
+Centro - Serafina Correa - RS
+Horário de atendimento
+2ª a 6ª das 07h30min as 11h30min
+
+[PTA]
+Serra Azul – CENTRO
+Rede Fácil
+Unidade
+DEPÓSITO RUELA
+Endereço
+RUA LEVINO FERREIRA RAMOS Nº 326
+Bairro, cidade e UF
+CENTRO - Serra Azul - SP
+CEP
+14.230-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[PTA]
+Serra Negra – CENTRO
+Rede Fácil
+Unidade
+BLACK HILL INFORMATICA
+Endereço
+AV. BERNARDINO DE CAMPOS Nº 55
+Bairro, cidade e UF
+CENTRO - Serra Negra - SP
+CEP
+13.930-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h e das 13h30 às 17h
+
+[PTA]
+Serrana – CJ GJ D ROSAS
+Rede Fácil
+Unidade
+CONSTRUTORA A FARIA
+Endereço
+RUA ORLANDO PAULINO DE SOUZA Nº 1145
+Bairro, cidade e UF
+CJ GJ D ROSAS - Serrana - SP
+CEP
+14.150-000
+Horário de atendimento
+Segunda à Sexta 08h00 às 12h00 13h00 às 17h00
+
+[RGE]
+Sertão – Centro
+Rede Fácil
+Unidade
+Treviso & Mattei Ltda/Cia Móveis
+Endereço
+Av. Brasil Nº 1085 Sala 02
+Bairro, cidade e UF
+Centro - Sertão - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[PTA]
+Sertãozinho – COHAB 3
+Rede Fácil
+Unidade
+CORREA CONSULTORIA GESTAO LTDA
+Endereço
+AVENIDA ADELINO FURTUNATO Nº 155
+Bairro, cidade e UF
+COHAB 3 - Sertãozinho - SP
+CEP
+14177-282
+Horário de atendimento
+Segunda á Sexta das 08h às 12h e das 13h às 17h
+
+[RGE]
+Sete de Setembro – Centro
+Rede Fácil
+Unidade
+José Luis Henckes/Construtinta
+Endereço
+Rua Edmundo Grassel Nº 1285
+Bairro, cidade e UF
+Centro - Sete de Setembro - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 10h00min
+
+[RGE]
+Severiano de Almeida – Centro
+Rede Fácil
+Unidade
+Comercial Agricola Ritter LTDA - ME
+Endereço
+Praça 12 de Abril Nº 109
+Bairro, cidade e UF
+Centro - Severiano de Almeida - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[PTA]
+Severínia – CENTRO
+Rede Fácil
+Unidade
+ELETROVAL
+Endereço
+AV. JULIAN DONAIRE Nº 50 A
+Bairro, cidade e UF
+CENTRO - Severínia - SP
+CEP
+14.735-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[RGE]
+Sinimbu – Vila Sinimbu
+Rede Fácil
+Unidade
+Conveniado - Neitzke e Cia Ltda
+Endereço
+Av. General Flores da Cunha Nº 546
+Bairro, cidade e UF
+Vila Sinimbu - Sinimbu - RS
+Horário de atendimento
+2ª a 6ª das 09h00min às 12h00min e das 14h00min às 17h00min
+
+[RGE]
+Sobradinho – Centro
+Rede Fácil
+Unidade
+Conveniado - Emacon Material de Construção Ltda
+Endereço
+Av. João Antonio Nº 550
+Bairro, cidade e UF
+Centro - Sobradinho - RS
+Horário de atendimento
+2ª a 6ª das 09h00min às 12h00min e 14h00min às 17h00min
+
+[PTA]
+Socorro – CENTRO
+Rede Fácil
+Unidade
+ELETRO FARIA
+Endereço
+RUA MAZZOLINI Nº 441
+Bairro, cidade e UF
+CENTRO - Socorro - SP
+CEP
+13.960-000
+Horário de atendimento
+Segunda à Sexta das 07:30h às 11:30h e das 13h às 17h
+
+[RGE]
+Soledade – Missões
+Rede Fácil
+Unidade
+RCM Instaladora Eletrica/ JP Materiais Eletricos
+Endereço
+AV. Marechal Floriano Peixoto Nº 2109
+Bairro, cidade e UF
+Missões - Soledade - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min e das 13h30min as 17h30min
+
+[PIR]
+Sorocaba – Vila Haro
+Agência CPFL
+Endereço
+Av. São Paulo Nº 1472
+Bairro, cidade e UF
+Vila Haro - Sorocaba - SP
+CEP
+18013-003
+Horário de atendimento
+Segunda a Sexta das 08h00 às 16h00 e aos sábados das 8h00 as 12h00
+
+[PTA]
+Sumaré – Centro
+Agência CPFL - Rede Fácil
+Endereço
+Rua Angelo Ongaro Nº 465
+Bairro, cidade e UF
+Centro - Sumaré - SP
+CEP
+13.171-525
+Horário de atendimento
+Segunda à Sexta das 08h às 12h30 e das 13h30 às 16h
+
+[PTA]
+Tabatinga – JARDIM AVENIDA
+Rede Fácil
+Unidade
+DOTEK ELÉTRICA
+Endereço
+RUA SEBASTIAO PRADO Nº 19
+Bairro, cidade e UF
+JARDIM AVENIDA - Tabatinga - SP
+CEP
+14.910-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[STA]
+Taguaí – Centro
+Rede Fácil
+Unidade
+CINE FOTO SAO JOSE
+Endereço
+Rua João Floriano Martins Nº 305
+Bairro, cidade e UF
+Centro - Taguaí - SP
+CEP
+18890-000
+Horário de atendimento
+Segunda a Sexta das 08h00 às 12h00
+
+[PTA]
+Taiaçu – CENTRO
+Rede Fácil
+Unidade
+INFOTEC INFORMATICA
+Endereço
+RUA BOA ESPERANÇA Nº 636
+Bairro, cidade e UF
+CENTRO - Taiaçu - SP
+CEP
+14.725-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[PTA]
+Taiúva – CENTRO
+Rede Fácil
+Unidade
+GARCIA SOLUÇÕES ELÉTRICAS
+Endereço
+RUA CORONEL CABRAL Nº 182
+Bairro, cidade e UF
+CENTRO - Taiúva - SP
+CEP
+14.720-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[PTA]
+Tanabi – JARDIM GLORIA
+Rede Fácil
+Unidade
+ESCRITÓRIO DE ADVOCACIA WLADIMIR QUILE
+Endereço
+RUA CAP. JERONIMO FORTUNATO Nº 1111
+Bairro, cidade e UF
+JARDIM GLORIA - Tanabi - SP
+CEP
+15.170-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h e das 13h às 17h
+
+[RGE]
+Tapera – Centro
+Rede Fácil
+Unidade
+J.P. Material de Construção Ltda
+Endereço
+Rua Rui Barbosa Nº 41
+Bairro, cidade e UF
+Centro - Tapera - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[STA]
+Tapiratiba – Centro
+Rede Fácil
+Unidade
+IMOBILIÁRIA MINHA TERRA
+Endereço
+Rua Ernesto Tranquilini Nº 82
+Bairro, cidade e UF
+Centro - Tapiratiba - SP
+CEP
+13760-000
+Horário de atendimento
+Segunda a Sexta das 13h00 às 17h00
+
+[RGE]
+Taquara – Santa Rosa
+Rede Fácil
+Unidade
+AFA PROJETOS E INSTALACOES
+Endereço
+AV Sebastião Amoretti Nº 3364
+Bairro, cidade e UF
+Santa Rosa - Taquara - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min e das 13h30min as 17h30min
+
+[PTA]
+Taquaral – CENTRO
+Rede Fácil
+Unidade
+VESTCOM
+Endereço
+RUA DO CAFEZAL Nº 121
+Bairro, cidade e UF
+CENTRO - Taquaral - SP
+CEP
+14.765-970
+Horário de atendimento
+Segunda à Quinta das 10h às 12h
+
+[RGE]
+Taquari – Centro
+Rede Fácil
+Unidade
+Da Praça Comercial De Alimentos Ltda / Da Praça Supermercado
+Endereço
+Rua Sete De Setembro N° 1397
+Bairro, cidade e UF
+Centro - Taquari - RS
+Horário de atendimento
+2ª a 6ª das 14h00min às 18h00min
+
+[PTA]
+Taquaritinga – CENTRO
+Rede Fácil
+Unidade
+M.J. INTERMEDIACOES E NEGOCIOS
+Endereço
+R GENERAL OSORIO N° 692
+Bairro, cidade e UF
+CENTRO - Taquaritinga - SP
+CEP
+15900-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h e das 13h às 17h
+
+[STA]
+Taquarituba – Centro
+Rede Fácil
+Unidade
+IHOUSE - SOLUCOES INTEGRADAS LTDA
+Endereço
+Rua Vinte e Quatro de Dezembro, 497 - 2
+Bairro, cidade e UF
+Centro - Taquarituba - SP
+CEP
+18740-1
+Horário de atendimento
+Segunda a Sexta das 08h00 às 16h00
+
+[RGE]
+Taquarucu Do Sul – Centro
+Rede Fácil
+Unidade
+Mercado Irmãos Zanchet Ltda
+Endereço
+Rua Do Comercio Nº 1460
+Bairro, cidade e UF
+Centro - Taquarucu Do Sul - RS
+Horário de atendimento
+3ª a 6ª das 13h45min as 15h45min
+
+[STA]
+Tejupá – Centro
+Rede Fácil
+Unidade
+LUMINA MATERIAIS PARA CONSTRUÇÃO LTDA
+Endereço
+Rua Major Tucunduva Nº 294
+Bairro, cidade e UF
+Centro - Tejupá - SP
+CEP
+18830-000
+Horário de atendimento
+Segunda a Sexta das 09h00 às 13h00
+
+[RGE]
+Tenente Portela – Centro
+Rede Fácil
+Unidade
+DORVALINO JOSE DE SOUZA LTDA / CASA D'ÁGUA
+Endereço
+Rua Tapuias N°95, Sala 03
+Bairro, cidade e UF
+Centro - Tenente Portela - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min
+
+[PTA]
+Terra Roxa – CENTRO
+Rede Fácil
+Unidade
+3 R TINTAS
+Endereço
+RUA MARECHAL FLORIANO Nº 4
+Bairro, cidade e UF
+CENTRO - Terra Roxa - SP
+CEP
+14.745-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[STA]
+Timburi – Centro
+Rede Fácil
+Unidade
+TIMBURI CASA E CONSTRUÇÃO
+Endereço
+Rua Quinze De Novembro Nº 575
+Bairro, cidade e UF
+Centro - Timburi - SP
+CEP
+18860-000
+Horário de atendimento
+Terça e Quinta das 08h00 às 12h00
+
+[RGE]
+Tiradentes do Sul – Centro
+Rede Fácil
+Unidade
+Agropecuária Nosthang / Marcia Rosane de Amorim
+Endereço
+Av. Tiradentes Nº 1343
+Bairro, cidade e UF
+Centro - Tiradentes do Sul - RS
+Horário de atendimento
+2ª a 6ª das 09h30min às 11h30min e das 13h30min às 15h30min
+
+[RGE]
+Toropi – Centro
+Rede Fácil
+Unidade
+Conveniado - Ferragem Toropi
+Endereço
+Rua Vinte e dois de Outubro Nº 384
+Bairro, cidade e UF
+Centro - Toropi - RS
+Horário de atendimento
+2ª e 4ª das 08h00min às 12h00min
+
+[PTA]
+Torrinha – CENTRO
+Rede Fácil
+Unidade
+DAIANE RAMPAZO TEIXEIRA LTDA
+Endereço
+RUA DR CARLOS DE CAMPOS Nº 450
+Bairro, cidade e UF
+CENTRO - Torrinha - SP
+CEP
+17.360-000
+Horário de atendimento
+Segunda à Sexta das 08h00 às 12h00
+
+[PTA]
+Trabiju – CENTRO
+Rede Fácil
+Unidade
+ELÉTRICA AMEL
+Endereço
+RUA MANOEL RODRIGUES FONSECA Nº 155
+Bairro, cidade e UF
+CENTRO - Trabiju - SP
+CEP
+14.935-000
+Horário de atendimento
+Segunda à Sexta das 08h às 10h
+
+[RGE]
+Três Arroios – Centro
+Rede Fácil
+Unidade
+Transporte de Cargas EFE Sartori Ltda/ FABIOLA SARTORI
+Endereço
+Rua Antonio Zago Nº 68
+Bairro, cidade e UF
+Centro - Três Arroios - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 10h00min
+
+[RGE]
+Três Coroas – Centro
+Rede Fácil
+Unidade
+SILVA & SANDRI LTDA Material Elétrico
+Endereço
+Rua Fernando Ferari, N 630
+Bairro, cidade e UF
+Centro - Três Coroas - RS
+CEP
+95.660-000
+Horário de atendimento
+2ª a 6ª das 08h00min as 11h30min e das 13h30min as 18h00min
+
+[RGE]
+Três de Maio – Centro
+Rede Fácil
+Unidade
+Banca Central/Paulo Oscar Zingler
+Endereço
+Av. Uruguai Nº 566 Sala 02
+Bairro, cidade e UF
+Centro - Três de Maio - RS
+Horário de atendimento
+2ª a 6ª das 08h30min às 11h30min e das 13h00min as 18h00min
+
+[RGE]
+Três Palmeiras – Centro
+Rede Fácil
+Unidade
+Bernardelli e Filhos/Supermercado Bernardelli
+Endereço
+Av. Das Palmeiras Nº 562
+Bairro, cidade e UF
+Centro - Três Palmeiras - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[RGE]
+Três Passos – Ildo Meneghetti
+Rede Fácil
+Unidade
+Ilson Wandscheer & cia Ltda/ Gramar Materiais de Construção
+Endereço
+Avenida Costa e Silva Nº 2628 Sala 01
+Bairro, cidade e UF
+Ildo Meneghetti - Três Passos - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min e das 13h30min as 17h30min
+
+[RGE]
+Trindade do Sul – Centro
+Rede Fácil
+Unidade
+Mercado da Rosa
+Endereço
+Rua Timbo Nº 162
+Bairro, cidade e UF
+Centro - Trindade do Sul - RS
+Horário de atendimento
+2ª a 6ª das 13h30min as 17h30min
+
+[RGE]
+Triunfo – Centro
+Rede Fácil
+Unidade
+Conveniado - Comercial Eletrica M&G
+Endereço
+Rua Marechal Deodoro Nº 66 Sala 104
+Bairro, cidade e UF
+Centro - Triunfo - RS
+Horário de atendimento
+2ª a 6ª das 13h00min às 17h00min
+
+[RGE]
+Tucunduva – Centro
+Rede Fácil
+Unidade
+José Jaime Brun -ME/JB Instalações
+Endereço
+Rua Duque de Caxias Nº 231
+Bairro, cidade e UF
+Centro - Tucunduva - RS
+Horário de atendimento
+2ª a 6ª das 09h00min as 11h00min e das 14h00min as 16h00min
+
+[RGE]
+Tupanci do Sul – Centro
+Rede Fácil
+Unidade
+Spasso da Moda/Vanz & Raffo Ltda
+Endereço
+Av Luiz Panisson Nº 920
+Bairro, cidade e UF
+Centro - Tupanci do Sul - RS
+Horário de atendimento
+2ª a 5ª das 08h30min as 10h30min
+
+[RGE]
+Tupancireta – Centro
+Rede Fácil
+Unidade
+Renato dos Santos Garbin / Agropecuária Garbin
+Endereço
+Av. Rio Branco Nº 235
+Bairro, cidade e UF
+Centro - Tupancireta - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[RGE]
+Tupandi – Centro
+Rede Fácil
+Unidade
+DEISE SCHNEIDER LTDA
+Endereço
+Rua Jacob Edmundo Warken Nº 69
+Bairro, cidade e UF
+Centro - Tupandi - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 11h00min e das 15h00min às 16h00min
+
+[RGE]
+Tuparendi – Centro
+Rede Fácil
+Unidade
+Nara Marlei John / Patias Sat
+Endereço
+Av. Mauá Nº 1752, Fundos
+Bairro, cidade e UF
+Centro - Tuparendi - RS
+Horário de atendimento
+2° a 6° das 09h00min às 11h00min e das 14h00min às 16h00min
+
+[PTA]
+Ubarana – CENTRO
+Rede Fácil
+Unidade
+S.O.S. CONTÁBIL
+Endereço
+RUA PLINIO AVELINO Nº 1525
+Bairro, cidade e UF
+CENTRO - Ubarana - SP
+CEP
+15.225-000
+Horário de atendimento
+Segunda à Sexta das 08h às 12h
+
+[STA]
+Ubirajara – Centro
+Rede Fácil
+Unidade
+CASA TABANEZ
+Endereço
+Rua Prof. Maria do Carmo Soares Correa Queiroz Nº 580
+Bairro, cidade e UF
+Centro - Ubirajara - SP
+CEP
+17440-000
+Horário de atendimento
+Segunda a Sexta d08h00 às 12h00
+
+[RGE]
+Ubiretama – Centro
+Rede Fácil
+Unidade
+DIMAR COMERCIO DE IMPLEMENTOS AGRICOLAS LTDA
+Endereço
+Rua São Luiz Nº 99 Sala 01
+Bairro, cidade e UF
+Centro - Ubiretama - RS
+Horário de atendimento
+3ª a 6ª das 15h30min as 17h30min
+
+[PTA]
+Uchoa – CENTRO
+Rede Fácil
+Unidade
+CRED CENTER UCHOA
+Endereço
+AV. PEDRO DE TOLEDO Nº 579
+Bairro, cidade e UF
+CENTRO - Uchoa - SP
+CEP
+15.890-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[RGE]
+União Da Serra – Centro
+Rede Fácil
+Unidade
+Cleonir Aneimar Tauffer - ME/Mercado Tauffer
+Endereço
+Rua 25 de março Nº 100
+Bairro, cidade e UF
+Centro - União Da Serra - RS
+Horário de atendimento
+2ª a 5ª das 14h00min as 16h00min
+
+[RGE]
+Unistalda – Centro
+Rede Fácil
+Unidade
+Conveniado - Ponto da Sorte
+Endereço
+Rua Protasio Nene Nº 921
+Bairro, cidade e UF
+Centro - Unistalda - RS
+Horário de atendimento
+2ª e 4ª das 08h00min às 12h00min
+
+[PTA]
+Uru – CENTRO
+Rede Fácil
+Unidade
+ORGANIZAÇÃO ROQUE DE ESCRITA COMERCIAL
+Endereço
+AVENIDA ALTINO NEGRISOLI Nº 320
+Bairro, cidade e UF
+CENTRO - Uru - SP
+CEP
+16.650-000
+Horário de atendimento
+Segunda à sexta das 13h00 às 15h00
+
+[RGE]
+Uruguaiana – Ipiranga – Aeroporto
+Agência RGE
+Endereço
+AV Setembrino de Carvalho Nº 1136
+Bairro, cidade e UF
+Ipiranga – Aeroporto - Uruguaiana - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min e das 13h00min às 17h00min
+
+[RGE]
+Vacaria – Pradense
+Rede Fácil
+Unidade
+ELECOM AUTOMACAO E COM DE MAT ELETRICOS E TELECOMUNICACOES LTDA
+Endereço
+AV Samuel Guazzelli Nº 2117
+Bairro, cidade e UF
+Pradense - Vacaria - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min e das 13h30min as 17h30min
+
+[RGE]
+Vale do Sol – Centro
+Rede Fácil
+Unidade
+Conveniado - Comercial Azevedo
+Endereço
+Rua Arno Ullmann Nº 176
+Bairro, cidade e UF
+Centro - Vale do Sol - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 12h00min
+
+[RGE]
+Vale Real – Centro
+Rede Fácil
+Unidade
+Deitos e Specht Lotérica LTDA/Lotérica do Vale
+Endereço
+Av. Da Cultura Nº 291 sala 02
+Bairro, cidade e UF
+Centro - Vale Real - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[PTA]
+Valinhos – CENTRO
+Rede Fácil
+Unidade
+Elétrica Avenida Valinhos Ltda Me
+Endereço
+AV. INDEPENDÊNCIA Nº 194
+Bairro, cidade e UF
+CENTRO - Valinhos - SP
+CEP
+13.276-030
+Horário de atendimento
+Segunda à Sexta das 08h às 16h
+
+[PTA]
+Valparaíso – CENTRO
+Rede Fácil
+Unidade
+GS CENTRO EDUCACIONAL
+Endereço
+RUA NOVE DE JULHO Nº 1237
+Bairro, cidade e UF
+CENTRO - Valparaíso - SP
+CEP
+16.800-000
+Horário de atendimento
+Segunda á Sexta das 08h às 12h e das 13h às 17h
+
+[RGE]
+Vanini – Centro
+Rede Fácil
+Unidade
+EDER ORO - ME / Oro Comercial
+Endereço
+Rua Gen Osório Nº 70
+Bairro, cidade e UF
+Centro - Vanini - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 10h00min
+
+[PIR]
+Várzea Paulista – Vila Santa Terezinha
+Rede Fácil
+Unidade
+BAHIA MATERIAIS ELÉTRICOS
+Endereço
+Rua da Várzea 2048
+Bairro, cidade e UF
+Vila Santa Terezinha - Várzea Paulista - SP
+CEP
+13220-035
+Horário de atendimento
+Segunda a Sexta das 08h00 às 16h00
+
+[RGE]
+Venancio Aires – Aviação
+Rede Fácil
+Unidade
+DELAVI MATERIAIS DE CONSTRUCAO
+Endereço
+Rua Conde Deu Nº 324
+Bairro, cidade e UF
+Aviação - Venancio Aires - RS
+Horário de atendimento
+2ª a 6ª das 07h30min as 11h30min e das 13h30min as 17h30min
+
+[RGE]
+Vera Cruz – Centro
+Rede Fácil
+Unidade
+Conveniado - Casa do Leco
+Endereço
+Rua Carlos Francisco Nº 253
+Bairro, cidade e UF
+Centro - Vera Cruz - RS
+Horário de atendimento
+2ª a 6ª das 08h00min às 11h30min e das 13h30min às 18h00min
+
+[PTA]
+Vera Cruz – CENTRO
+Rede Fácil
+Unidade
+FARMA CENTRO
+Endereço
+RUA PAULO GUERREIRO FRANCO Nº 727
+Bairro, cidade e UF
+CENTRO - Vera Cruz - SP
+CEP
+17.560-007
+Horário de atendimento
+Segunda à Sexta das 08:30h às 12:30h
+
+[RGE]
+Veranópolis – Centro
+Rede Fácil
+Unidade
+ELETROLINK / COMERCIAL ELETRO LINK LTDA
+Endereço
+Rua Andrade Neves Nº 139
+Bairro, cidade e UF
+Centro - Veranópolis - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 11h30min e das 13h30min as 18h00min
+
+[RGE]
+Vespasiano Correa – Centro
+Rede Fácil
+Unidade
+Super Dia Center Supermercado Ltda
+Endereço
+Rua Francisco Antonio Lapinscki Nº 232
+Bairro, cidade e UF
+Centro - Vespasiano Correa - RS
+CEP
+95.972-000
+Horário de atendimento
+2ª e 4ª das 08h00min às 12h00min
+
+[RGE]
+Viadutos – Centro
+Rede Fácil
+Unidade
+Fabio Pulga/ Fabio Produções
+Endereço
+Av. Independência Nº 423 Sala 1
+Bairro, cidade e UF
+Centro - Viadutos - RS
+Horário de atendimento
+2ª a 6ª das 08h00min as 12h00min
+
+[RGE]
+Vicente Dutra – Centro
+Rede Fácil
+Unidade
+Comércio de Móveis Tibola/COMERCIAL TIBOLA
+Endereço
+Avenida Correa Lima Nº 669
+Bairro, cidade e UF
+Centro - Vicente Dutra - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 10h00min
+
+[RGE]
+Victor Graeff – Centro
+Rede Fácil
+Unidade
+INSTINTO DO ANIMAL / AMANN & SCHMITT LTDA
+Endereço
+AV Cochinho Nº 368
+Bairro, cidade e UF
+Centro - Victor Graeff - RS
+Horário de atendimento
+2ª a 5ª das 08h30min as 10h30min
+
+[RGE]
+Vila Flores – Centro
+Rede Fácil
+Unidade
+ZANOLLA MATERIAIS DE CONSTRUCAO LTDA
+Endereço
+AV Das Flores Nº 214
+Bairro, cidade e UF
+Centro - Vila Flores - RS
+Horário de atendimento
+2ª a 5ª das 10h00min as 12h00min
+
+[RGE]
+Vila Maria – Centro
+Rede Fácil
+Unidade
+Roberto Forcelini/ Eletrovila Soluções Elétricas
+Endereço
+Rua General Flores da Cunha Nº 489
+Bairro, cidade e UF
+Centro - Vila Maria - RS
+Horário de atendimento
+3ª a 6ª das 08h00min as 10h00min
+
+[PIR]
+Vinhedo – Centro
+Rede Fácil
+Unidade
+ALPHA DESIGNE
+Endereço
+Rua João Corazzari Nº 406
+Bairro, cidade e UF
+Centro - Vinhedo - SP
+CEP
+13280-091
+Horário de atendimento
+Segunda a Sexta das 09h00 às 17h00
+
+[PTA]
+Viradouro – CENTRO
+Rede Fácil
+Unidade
+ELÉTRICA RIO PARDO
+Endereço
+RUA GABRIEL CUSTÓDIO Nº 1207
+Bairro, cidade e UF
+CENTRO - Viradouro - SP
+CEP
+14.740-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[RGE]
+Vista Alegre – Centro
+Rede Fácil
+Unidade
+Supermercado Dalbolli LTDA
+Endereço
+Rua Abramo Piaia Nº 18
+Bairro, cidade e UF
+Centro - Vista Alegre - RS
+Horário de atendimento
+2ª a 5ª das 08h00min as 10h00min
+
+[PTA]
+Vista Alegre do Alto – CENTRO
+Rede Fácil
+Unidade
+SOLAR HERTZ
+Endereço
+Avenida Doutor Luiz Zacharias de Lima Nº 301
+Bairro, cidade e UF
+CENTRO - Vista Alegre do Alto - SP
+CEP
+15.920-000
+Horário de atendimento
+Segunda à Sexta das 13h às 17h
+
+[RGE]
+Vista Alegre do Prata – Centro
+Rede Fácil
+Unidade
+Construbem Materias de Construção e Ferragens/ Bruno Ovidio Treviso & Cia Ltda ME
+Endereço
+Rua David Canabarro Nº 89
+Bairro, cidade e UF
+Centro - Vista Alegre do Prata - RS
+Horário de atendimento
+2ª a 5ª das 15h00min as 17h00min
+
+[RGE]
+Vista Gaucha – Centro
+Rede Fácil
+Unidade
+Mantelli Materiais de Construção/ Luiz Mantelli
+Endereço
+Rua Dez de Abril Nº 10
+Bairro, cidade e UF
+Centro - Vista Gaucha - RS
+Horário de atendimento
+3ª a 6ª das 15h00min as 17h00min
+
+[PIR]
+Votorantim – Centro
+Rede Fácil
+Unidade
+BP CONSIGNADOS
+Endereço
+Av. 31 de Março, nº 677 – Galeria 677 – Loja 15
+Bairro, cidade e UF
+Centro - Votorantim - SP
+CEP
+18110-005
+Horário de atendimento
+Segunda a Sexta das 8h00 às 17h00 e aos sábados das 8h00 às 12h00
+</script>
+
+  <script src="js/data-core.js"></script>
+  <script src="js/horarios.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/eventos.js"></script>
+  <script>
+    // Limpa eventual Service Worker antigo caso este domínio tenha usado a versão PWA antes
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.getRegistrations().then(regs => regs.forEach(r => r.unregister())).catch(() => {});
+    }
+    if ('caches' in window) {
+      caches.keys().then(keys => keys.filter(k => k.startsWith('buscador-v2-cache-')).forEach(k => caches.delete(k))).catch(() => {});
+    }
+  </script>
+</body>
+</html>

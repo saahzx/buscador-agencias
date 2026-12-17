@@ -1,0 +1,9 @@
+[build]
+  publish = "."
+  # Economiza creditos: so faz deploy no buscadoragencias2 se algo dentro de BuscadorV2 mudar
+  ignore = "git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- ."
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Referrer-Policy = "strict-origin-when-cross-origin"
