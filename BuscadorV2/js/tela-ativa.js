@@ -220,12 +220,12 @@
     if (reopenStandalone && active) {
       let opened = false;
       try {
-        opened = await startDocumentPip();
+        opened = await startVideoPip();
       } catch {
         await cleanupAll(true);
       }
       if (!opened) {
-        try { opened = await startVideoPip(); } catch {}
+        try { opened = await startDocumentPip(); } catch {}
       }
       updateUI();
       return;
@@ -334,7 +334,7 @@
     pipVideo = video;
 
     video.addEventListener('leavepictureinpicture', async () => {
-      if (!active) return;
+      if (handoffInProgress || !active || hostedInExternalPip) return;
       active = false;
       await cleanupAll(false);
       updateUI();
@@ -439,16 +439,16 @@
       await cleanupAll(true);
       let opened = false;
 
-      // 1. Tenta Document PiP (abre bem pequenininho 224×92 em HTTPS/Netlify)
+      // 1. Prioriza Video PiP compacto (sem barra cinza do navegador quando só o relógio está ativo)
       try {
-        opened = await startDocumentPip();
+        opened = await startVideoPip();
       } catch {
         await cleanupAll(true);
       }
 
-      // 2. Fallback para Video PiP compacto (280×160, funciona inclusive em file:///)
+      // 2. Fallback para Document PiP apenas se o Video PiP não estiver disponível
       if (!opened) {
-        opened = await startVideoPip();
+        opened = await startDocumentPip();
       }
 
       active = true;

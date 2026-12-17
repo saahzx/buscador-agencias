@@ -240,7 +240,124 @@
   display: none !important;
 }
 
-/* Aba Rascunho */
+/* Aba Rascunho — 3 atendimentos simultâneos com cores distintas */
+#notesPaneDraft[data-active-client="0"] {
+  --client-accent: #38bdf8;
+  --client-accent-soft: rgba(56, 189, 248, .15);
+  --client-accent-border: rgba(56, 189, 248, .50);
+}
+
+#notesPaneDraft[data-active-client="1"] {
+  --client-accent: #4ade80;
+  --client-accent-soft: rgba(74, 222, 128, .15);
+  --client-accent-border: rgba(74, 222, 128, .50);
+}
+
+#notesPaneDraft[data-active-client="2"] {
+  --client-accent: #c084fc;
+  --client-accent-soft: rgba(192, 132, 252, .16);
+  --client-accent-border: rgba(192, 132, 252, .52);
+}
+
+.notes-client-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.notes-client-tab {
+  border: 1px solid rgba(148, 163, 184, .18);
+  border-radius: 9px;
+  background: rgba(15, 23, 42, .52);
+  color: #94a3b8;
+  font-size: .73rem;
+  font-weight: 700;
+  padding: 5px 7px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  transition: background-color .14s ease, border-color .14s ease, color .14s ease;
+}
+
+.notes-client-tab:hover {
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, .36);
+}
+
+.notes-client-tab.active {
+  background: var(--client-accent-soft);
+  border-color: var(--client-accent-border);
+  color: #f8fafc;
+}
+
+.client-tab-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.client-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  opacity: .32;
+  transition: opacity .15s ease, box-shadow .15s ease, transform .15s ease;
+}
+
+.client-dot-0 { background: #38bdf8; }
+.client-dot-1 { background: #4ade80; }
+.client-dot-2 { background: #c084fc; }
+
+.notes-client-tab.has-content .client-dot,
+.notes-client-tab.active .client-dot {
+  opacity: 1;
+}
+
+.notes-client-tab.has-content .client-dot-0 { box-shadow: 0 0 7px rgba(56, 189, 248, .85); }
+.notes-client-tab.has-content .client-dot-1 { box-shadow: 0 0 7px rgba(74, 222, 128, .85); }
+.notes-client-tab.has-content .client-dot-2 { box-shadow: 0 0 7px rgba(192, 132, 252, .85); }
+
+.notes-client-id-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.notes-client-id-input {
+  flex: 1;
+  min-width: 0;
+  font-size: .78rem !important;
+  padding: 5px 9px !important;
+  border-left: 3px solid var(--client-accent, #38bdf8) !important;
+}
+
+.notes-client-id-copy {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+
+.notes-client-hint {
+  font-size: .68rem;
+  opacity: .72;
+}
+
+#notesPaneDraft .notes-textarea {
+  min-height: 158px;
+  border-left: 3px solid var(--client-accent, #38bdf8);
+}
+
+#notesPaneDraft .notes-textarea:focus,
+#notesPaneDraft .notes-client-id-input:focus {
+  border-color: var(--client-accent-border, rgba(125, 211, 252, .55));
+  box-shadow: 0 0 0 3px var(--client-accent-soft, rgba(125, 211, 252, .14));
+}
+
 .notes-textarea {
   width: 100%;
   min-height: 196px;
@@ -643,6 +760,36 @@ html.light-mode .notes-tab-btn.active {
   border-color: rgba(2, 132, 199, .42);
   color: #0369a1;
   box-shadow: 0 2px 6px rgba(15, 23, 42, .06);
+}
+
+html.light-mode #notesPaneDraft[data-active-client="0"] {
+  --client-accent: #0284c7;
+  --client-accent-soft: rgba(2, 132, 199, .10);
+  --client-accent-border: rgba(2, 132, 199, .46);
+}
+
+html.light-mode #notesPaneDraft[data-active-client="1"] {
+  --client-accent: #16a34a;
+  --client-accent-soft: rgba(22, 163, 74, .10);
+  --client-accent-border: rgba(22, 163, 74, .46);
+}
+
+html.light-mode #notesPaneDraft[data-active-client="2"] {
+  --client-accent: #9333ea;
+  --client-accent-soft: rgba(147, 51, 234, .10);
+  --client-accent-border: rgba(147, 51, 234, .46);
+}
+
+html.light-mode .notes-client-tab {
+  background: #f1f5f9;
+  border-color: rgba(15, 23, 42, .10);
+  color: #475569;
+}
+
+html.light-mode .notes-client-tab.active {
+  background: var(--client-accent-soft);
+  border-color: var(--client-accent-border);
+  color: #0f172a;
 }
 
 html.light-mode .notes-textarea,

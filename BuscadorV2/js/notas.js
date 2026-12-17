@@ -3,6 +3,7 @@
 
   const STORAGE_KEY = 'buscador-notes-v1';
   const UI_STORAGE_KEY = 'buscador-notes-ui-v1';
+  const CLIENT_COUNT = 3;
 
   const els = {
     toggleBtn: document.getElementById('notesToggleButton'),
@@ -26,6 +27,9 @@
     paneDraft: document.getElementById('notesPaneDraft'),
     paneSaved: document.getElementById('notesPaneSaved'),
 
+    clientTabs: Array.from(document.querySelectorAll('.notes-client-tab')),
+    clientLabel: document.getElementById('notesClientLabel'),
+    clientLabelCopyBtn: document.getElementById('notesClientLabelCopyBtn'),
     draftTextarea: document.getElementById('notesDraftTextarea'),
     draftChars: document.getElementById('notesDraftChars'),
     draftCopyBtn: document.getElementById('notesDraftCopyBtn'),
@@ -61,12 +65,32 @@
   const widgetHomeAnchor = document.createComment('notes-widget-home');
   widgetHomeParent?.insertBefore(widgetHomeAnchor, els.widget);
 
+  function createEmptyDrafts() {
+    return Array.from({ length: CLIENT_COUNT }, () => ({ label: '', text: '' }));
+  }
+
   function loadState() {
     try {
       const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
       if (parsed && typeof parsed === 'object') {
+        const drafts = createEmptyDrafts();
+        if (Array.isArray(parsed.drafts)) {
+          for (let i = 0; i < CLIENT_COUNT; i += 1) {
+            const d = parsed.drafts[i];
+            if (d && typeof d === 'object') {
+              drafts[i] = {
+                label: typeof d.label === 'string' ? d.label.slice(0, 60) : '',
+                text: typeof d.text === 'string' ? d.text : ''
+              };
+            }
+          }
+        } else if (typeof parsed.draft === 'string' && parsed.draft) {
+          // Migra rascunho único antigo para o Cliente 1 sem perder nada
+          drafts[0].text = parsed.draft;
+        }
+
         return {
-          draft: typeof parsed.draft === 'string' ? parsed.draft : '',
+          drafts,
           items: Array.isArray(parsed.items)
             ? parsed.items
               .filter(item => item && typeof item.text === 'string')
@@ -81,23 +105,41 @@
         };
       }
     } catch {}
-    return { draft: '', items: [] };
+    return { drafts: createEmptyDrafts(), items: [] };
   }
 
   function loadUIState() {
     try {
       const parsed = JSON.parse(localStorage.getItem(UI_STORAGE_KEY) || 'null');
       if (parsed && typeof parsed === 'object') {
+        const activeClient = Number.isInteger(parsed.activeClient) && parsed.activeClient >= 0 && parsed.activeClient < CLIENT_COUNT
+          ? parsed.activeClient
+          : 0;
         return {
           open: Boolean(parsed.open),
           minimized: Boolean(parsed.minimized),
           tab: parsed.tab === 'saved' ? 'saved' : 'draft',
+          activeClient,
           left: typeof parsed.left === 'number' ? parsed.left : null,
           top: typeof parsed.top === 'number' ? parsed.top : null
         };
       }
     } catch {}
-    return { open: false, minimized: false, tab: 'draft', left: null, top: null };
+    return { open: false, minimized: false, tab: 'draft', activeClient: 0, left: null, top: null };
+  }
+
+  function getActiveDraft() {
+    const idx = Math.max(0, Math.min(CLIENT_COUNT - 1, ui.activeClient || 0));
+    if (!state.drafts[idx]) state.drafts[idx] = { label: '', text: '' };
+    return state.drafts[idx];
+  }
+
+  function getActiveDraftCombinedText() {
+    const d = getActiveDraft();
+    const label = d.label.trim();
+    const text = d.text.trim();
+    if (label && text) return `${label}\n${text}`;
+    return text || label;
   }
 
   function flashStatus(message) {
@@ -210,9 +252,63 @@
     }
   }
 
+  function resetClearConfirm() {
+    clearConfirmPending = false;
+    clearTimeout(clearConfirmTimer);
+    if (els.draftClearBtn) {
+      els.draftClearBtn.innerHTML = '<i class="bi bi-eraser" aria-hidden="true"></i> Limpar';
+    }
+  }
+
+  function renderClientTabs() {
+    const idx = ui.activeClient || 0;
+    els.paneDraft?.setAttribute('data-active-client', String(idx));
+
+    els.clientTabs.forEach((btn, i) => {
+      const slot = state.drafts[i] || { label: '', text: '' };
+      const hasContent = Boolean(slot.label.trim() || slot.text.trim());
+      const isActive = i === idx;
+      btn.classList.toggle('active', isActive);
+      btn.classList.toggle('has-content', hasContent);
+      btn.setAttribute('aria-selected', String(isActive));
+
+      const nameEl = btn.querySelector('.client-tab-name');
+      if (nameEl) {
+        const cleanLabel = slot.label.trim();
+        nameEl.textContent = cleanLabel || `Cliente ${i + 1}`;
+      }
+    });
+
+    const active = getActiveDraft();
+    if (els.clientLabel && els.clientLabel.value !== active.label) {
+      els.clientLabel.value = active.label;
+    }
+    if (els.draftTextarea) {
+      if (els.draftTextarea.value !== active.text) {
+        els.draftTextarea.value = active.text;
+      }
+      const slotName = active.label.trim() || `Cliente ${idx + 1}`;
+      els.draftTextarea.placeholder = `Anote protocolo, UC, resumo do atendimento (${slotName})... Tudo salva automaticamente.`;
+    }
+  }
+
+  function setActiveClient(index, focusInput = false) {
+    const next = Math.max(0, Math.min(CLIENT_COUNT - 1, Number(index) || 0));
+    ui.activeClient = next;
+    resetClearConfirm();
+    renderClientTabs();
+    updateCountersAndHeader();
+    persistUI();
+    if (focusInput) {
+      els.draftTextarea?.focus();
+    }
+  }
+
   function updateCountersAndHeader() {
     const savedCount = state.items.length;
-    const totalCount = savedCount + (state.draft.trim() ? 1 : 0);
+    const filledClientsCount = state.drafts.filter(d => d.label.trim() || d.text.trim()).length;
+    const totalCount = savedCount + filledClientsCount;
+    const active = getActiveDraft();
 
     if (els.countBadge) {
       els.countBadge.textContent = String(totalCount);
@@ -222,14 +318,15 @@
       els.tabSavedCount.textContent = String(savedCount);
     }
     if (els.draftChars) {
-      const len = state.draft.length;
+      const len = active.text.length;
       els.draftChars.textContent = len === 1 ? '1 caractere' : `${len} caracteres`;
     }
     if (els.headLabel) {
       if (ui.minimized) {
-        const firstLine = state.draft.trim().split(/\r?\n/)[0] || '';
+        const label = active.label.trim();
+        const firstLine = label || active.text.trim().split(/\r?\n/)[0] || '';
         const preview = firstLine
-          ? (firstLine.length > 22 ? `${firstLine.slice(0, 22)}…` : firstLine)
+          ? `C${ui.activeClient + 1}: ${firstLine.length > 18 ? `${firstLine.slice(0, 18)}…` : firstLine}`
           : (savedCount > 0 ? `${savedCount} ${savedCount === 1 ? 'texto salvo' : 'textos salvos'}` : 'Notas rápidas');
         els.headLabel.textContent = preview;
       } else {
@@ -647,55 +744,84 @@
   });
 
   els.quickCopyBtn?.addEventListener('click', () => {
-    const text = state.draft.trim()
-      ? state.draft
-      : (state.items.find(i => i.pinned)?.text || state.items[0]?.text || '');
+    const activeText = getActiveDraftCombinedText();
+    const text = activeText || (state.items.find(i => i.pinned)?.text || state.items[0]?.text || '');
     copyToClipboard(text, 'Nota copiada!');
   });
 
   els.tabDraftBtn?.addEventListener('click', () => setTab('draft'));
   els.tabSavedBtn?.addEventListener('click', () => setTab('saved'));
 
-  els.draftTextarea?.addEventListener('input', () => {
-    state.draft = els.draftTextarea.value;
+  els.clientTabs.forEach(btn => {
+    btn.addEventListener('click', () => {
+      setActiveClient(Number(btn.dataset.client), true);
+    });
+  });
+
+  els.widget.addEventListener('keydown', event => {
+    if (event.altKey && !event.ctrlKey && !event.metaKey && ['1', '2', '3'].includes(event.key)) {
+      event.preventDefault();
+      setTab('draft');
+      setActiveClient(Number(event.key) - 1, true);
+    }
+  });
+
+  els.clientLabel?.addEventListener('input', () => {
+    const active = getActiveDraft();
+    active.label = els.clientLabel.value.slice(0, 60);
+    renderClientTabs();
     updateCountersAndHeader();
-    persistState('Rascunho salvo');
+    persistState(`Cliente ${ui.activeClient + 1} salvo`);
+  });
+
+  els.clientLabelCopyBtn?.addEventListener('click', () => {
+    copyToClipboard(getActiveDraft().label, 'Identificação copiada!');
+  });
+
+  els.draftTextarea?.addEventListener('input', () => {
+    const active = getActiveDraft();
+    active.text = els.draftTextarea.value;
+    renderClientTabs();
+    updateCountersAndHeader();
+    persistState(`Cliente ${ui.activeClient + 1} salvo`);
   });
 
   els.draftCopyBtn?.addEventListener('click', () => {
-    copyToClipboard(state.draft, 'Rascunho copiado!');
+    const combined = getActiveDraftCombinedText();
+    copyToClipboard(combined, `Cliente ${ui.activeClient + 1} copiado!`);
   });
 
   els.draftPromoteBtn?.addEventListener('click', () => {
-    const content = state.draft.trim();
+    const active = getActiveDraft();
+    const content = active.text.trim() || active.label.trim();
     if (!content) {
-      showToast('Digite algo no rascunho primeiro.');
+      showToast('Digite algo neste atendimento primeiro.');
       els.draftTextarea?.focus();
       return;
     }
     openEditor(null, content);
+    if (active.label.trim() && els.editorTitle) {
+      els.editorTitle.value = active.label.trim();
+    }
   });
 
   els.draftClearBtn?.addEventListener('click', () => {
-    if (!state.draft.trim()) return;
+    const active = getActiveDraft();
+    if (!active.text.trim() && !active.label.trim()) return;
     if (!clearConfirmPending) {
       clearConfirmPending = true;
-      els.draftClearBtn.innerHTML = '<i class="bi bi-exclamation-circle" aria-hidden="true"></i> Confirmar';
+      els.draftClearBtn.innerHTML = `<i class="bi bi-exclamation-circle" aria-hidden="true"></i> Limpar C${ui.activeClient + 1}?`;
       clearTimeout(clearConfirmTimer);
-      clearConfirmTimer = setTimeout(() => {
-        clearConfirmPending = false;
-        els.draftClearBtn.innerHTML = '<i class="bi bi-eraser" aria-hidden="true"></i> Limpar';
-      }, 2800);
+      clearConfirmTimer = setTimeout(resetClearConfirm, 2800);
       return;
     }
-    clearConfirmPending = false;
-    clearTimeout(clearConfirmTimer);
-    els.draftClearBtn.innerHTML = '<i class="bi bi-eraser" aria-hidden="true"></i> Limpar';
-    state.draft = '';
-    if (els.draftTextarea) els.draftTextarea.value = '';
+    resetClearConfirm();
+    active.label = '';
+    active.text = '';
+    renderClientTabs();
     updateCountersAndHeader();
-    persistState('Rascunho limpo');
-    showToast('Rascunho limpo.');
+    persistState(`Cliente ${ui.activeClient + 1} limpo`);
+    showToast(`Atendimento Cliente ${ui.activeClient + 1} limpo.`);
   });
 
   els.newNoteBtn?.addEventListener('click', () => openEditor(null, ''));
@@ -740,7 +866,7 @@
 
   els.savedSearch?.addEventListener('input', renderSavedList);
 
-  // Backup em .txt legível no Bloco de Notas (e compatível com importação .txt ou .json)
+  // Backup em .txt legível no Bloco de Notas (salva os 3 clientes + textos salvos)
   function serializeNotesToTxt() {
     const nowStr = new Date().toLocaleString('pt-BR');
     const lines = [
@@ -749,11 +875,18 @@
       ''
     ];
 
-    if (state.draft.trim()) {
-      lines.push('--- RASCUNHO ---');
-      lines.push(state.draft.trimEnd());
+    state.drafts.forEach((slot, idx) => {
+      if (!slot.label.trim() && !slot.text.trim()) return;
+      lines.push(`--- CLIENTE ${idx + 1} ---`);
+      if (slot.label.trim()) {
+        lines.push(`Identificacao: ${slot.label.replace(/[\r\n]+/g, ' ')}`);
+      }
+      if (slot.text.trim()) {
+        lines.push('Texto:');
+        lines.push(slot.text.trimEnd());
+      }
       lines.push('');
-    }
+    });
 
     state.items.forEach(item => {
       lines.push('--- NOTA ---');
@@ -775,30 +908,44 @@
     if (normalized.trim().startsWith('{')) {
       try {
         const parsed = JSON.parse(normalized);
-        if (parsed && (typeof parsed.draft === 'string' || Array.isArray(parsed.items))) {
+        if (parsed && (typeof parsed.draft === 'string' || Array.isArray(parsed.drafts) || Array.isArray(parsed.items))) {
+          const drafts = createEmptyDrafts();
+          if (Array.isArray(parsed.drafts)) {
+            for (let i = 0; i < CLIENT_COUNT; i += 1) {
+              const d = parsed.drafts[i];
+              if (d && typeof d === 'object') {
+                drafts[i] = {
+                  label: typeof d.label === 'string' ? d.label.slice(0, 60) : '',
+                  text: typeof d.text === 'string' ? d.text : ''
+                };
+              }
+            }
+          } else if (typeof parsed.draft === 'string') {
+            drafts[0].text = parsed.draft;
+          }
           return {
-            draft: typeof parsed.draft === 'string' ? parsed.draft : '',
+            drafts,
             items: Array.isArray(parsed.items) ? parsed.items : []
           };
         }
       } catch {}
     }
 
-    const hasStructuredMarkers = /^---\s*(RASCUNHO|NOTA)\s*---$/m.test(normalized);
+    const hasStructuredMarkers = /^---\s*(CLIENTE [1-3]|RASCUNHO|NOTA)\s*---$/m.test(normalized);
     if (!hasStructuredMarkers) {
       const cleaned = normalized.trim();
-      if (!cleaned) return { draft: '', items: [] };
+      if (!cleaned) return { drafts: createEmptyDrafts(), items: [] };
       const title = fallbackFileName.replace(/\.[^.]+$/, '').slice(0, 80) || 'Texto importado';
       return {
-        draft: '',
+        drafts: createEmptyDrafts(),
         items: [{ title, text: cleaned, pinned: false }]
       };
     }
 
     const bodyWithoutEnd = normalized.replace(/\n*===\s*FIM DO BACKUP\s*===[\s\S]*$/m, '');
-    const sections = bodyWithoutEnd.split(/^---\s*(RASCUNHO|NOTA)\s*---$/m);
+    const sections = bodyWithoutEnd.split(/^---\s*(CLIENTE [1-3]|RASCUNHO|NOTA)\s*---$/m);
 
-    let draft = '';
+    const drafts = createEmptyDrafts();
     const items = [];
 
     for (let i = 1; i < sections.length; i += 2) {
@@ -807,7 +954,34 @@
       if (!block.trim()) continue;
 
       if (kind === 'RASCUNHO') {
-        draft = draft ? `${draft}\n\n${block}` : block;
+        drafts[0].text = drafts[0].text ? `${drafts[0].text}\n\n${block}` : block;
+      } else if (kind.startsWith('CLIENTE ')) {
+        const slotIdx = Math.max(0, Math.min(CLIENT_COUNT - 1, Number(kind.replace('CLIENTE ', '')) - 1));
+        const lines = block.split('\n');
+        let label = '';
+        let textStartIdx = 0;
+
+        for (let idx = 0; idx < lines.length; idx += 1) {
+          const line = lines[idx];
+          if (/^Identifica[cç][aã]o:\s*/i.test(line)) {
+            label = line.replace(/^Identifica[cç][aã]o:\s*/i, '').trim().slice(0, 60);
+            textStartIdx = idx + 1;
+          } else if (/^Texto:\s*$/i.test(line)) {
+            textStartIdx = idx + 1;
+            break;
+          } else if (/^Texto:\s+/i.test(line)) {
+            lines[idx] = line.replace(/^Texto:\s+/i, '');
+            textStartIdx = idx;
+            break;
+          } else {
+            textStartIdx = idx;
+            break;
+          }
+        }
+
+        const text = lines.slice(textStartIdx).join('\n').trim();
+        if (label && !drafts[slotIdx].label) drafts[slotIdx].label = label;
+        if (text) drafts[slotIdx].text = drafts[slotIdx].text ? `${drafts[slotIdx].text}\n\n${text}` : text;
       } else if (kind === 'NOTA') {
         const lines = block.split('\n');
         let title = '';
@@ -844,7 +1018,7 @@
       }
     }
 
-    return { draft, items };
+    return { drafts, items };
   }
 
   els.exportBtn?.addEventListener('click', () => {
@@ -871,13 +1045,21 @@
       const parsed = parseNotesFromTxt(raw, file.name);
       let changed = false;
 
-      if (typeof parsed.draft === 'string' && parsed.draft.trim()) {
-        if (!state.draft.includes(parsed.draft.trim())) {
-          state.draft = state.draft.trim() ? `${state.draft}\n\n${parsed.draft.trim()}` : parsed.draft.trim();
-          if (els.draftTextarea) els.draftTextarea.value = state.draft;
+      (parsed.drafts || []).forEach((incoming, idx) => {
+        if (!incoming || !state.drafts[idx]) return;
+        const incLabel = (incoming.label || '').trim();
+        const incText = (incoming.text || '').trim();
+        if (incLabel && !state.drafts[idx].label.trim()) {
+          state.drafts[idx].label = incLabel;
           changed = true;
         }
-      }
+        if (incText && !state.drafts[idx].text.includes(incText)) {
+          state.drafts[idx].text = state.drafts[idx].text.trim()
+            ? `${state.drafts[idx].text}\n\n${incText}`
+            : incText;
+          changed = true;
+        }
+      });
 
       const existingKeys = new Set(state.items.map(i => `${i.title}::${i.text}`));
       let imported = 0;
@@ -900,8 +1082,9 @@
       });
 
       if (changed) {
+        renderClientTabs();
         persistState(`Importado (${imported} texto(s))`);
-        showToast(imported > 0 ? `${imported} texto(s) importado(s)!` : 'Rascunho importado!');
+        showToast(imported > 0 ? `${imported} texto(s) importado(s)!` : 'Atendimentos importados!');
       } else {
         flashStatus('Tudo já estava importado');
         showToast('Essas notas já estavam salvas.');
@@ -926,7 +1109,7 @@
   };
 
   // Inicialização
-  if (els.draftTextarea) els.draftTextarea.value = state.draft;
+  renderClientTabs();
   setTab(ui.tab);
   renderSavedList();
   syncWidgetVisibility();

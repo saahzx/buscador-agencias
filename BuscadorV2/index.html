@@ -301,16 +301,46 @@
     </div>
 
     <div class="notes-body">
-      <section id="notesPaneDraft" class="notes-pane" role="tabpanel" aria-labelledby="notesTabDraft">
+      <section id="notesPaneDraft" class="notes-pane" role="tabpanel" aria-labelledby="notesTabDraft" data-active-client="0">
+        <div class="notes-client-tabs" role="tablist" aria-label="Atendimentos simultâneos">
+          <button type="button" class="notes-client-tab active" data-client="0" role="tab" aria-selected="true" title="Atendimento 1 (Alt+1)">
+            <span class="client-dot client-dot-0" aria-hidden="true"></span>
+            <span class="client-tab-name">Cliente 1</span>
+          </button>
+          <button type="button" class="notes-client-tab" data-client="1" role="tab" aria-selected="false" title="Atendimento 2 (Alt+2)">
+            <span class="client-dot client-dot-1" aria-hidden="true"></span>
+            <span class="client-tab-name">Cliente 2</span>
+          </button>
+          <button type="button" class="notes-client-tab" data-client="2" role="tab" aria-selected="false" title="Atendimento 3 (Alt+3)">
+            <span class="client-dot client-dot-2" aria-hidden="true"></span>
+            <span class="client-tab-name">Cliente 3</span>
+          </button>
+        </div>
+
+        <div class="notes-client-id-row">
+          <input
+            type="text"
+            id="notesClientLabel"
+            class="notes-input notes-client-id-input"
+            maxlength="60"
+            placeholder="Nome, UC ou Protocolo (opcional)..."
+            aria-label="Identificação rápida do cliente"
+          >
+          <button type="button" id="notesClientLabelCopyBtn" class="notes-icon-btn notes-client-id-copy" title="Copiar identificação" aria-label="Copiar identificação">
+            <i class="bi bi-clipboard" aria-hidden="true"></i>
+          </button>
+        </div>
+
         <textarea
           id="notesDraftTextarea"
           class="notes-textarea"
-          placeholder="Anote protocolos, UC, nome do cliente ou qualquer texto rápido... Tudo salva automaticamente."
-          aria-label="Rascunho livre"
+          placeholder="Anote protocolo, UC, resumo do atendimento do Cliente 1... Tudo salva automaticamente."
+          aria-label="Anotações do cliente atual"
         ></textarea>
 
         <div class="notes-draft-meta">
           <span id="notesDraftChars">0 caracteres</span>
+          <span class="notes-client-hint">Alt+1/2/3 troca cliente</span>
         </div>
 
         <div class="notes-draft-actions">
@@ -471,11 +501,33 @@
           <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fechar"></button>
         </div>
         <div class="modal-body">
-          <ol class="mb-3">
-            <li>Digite na barra de pesquisa a cidade, bairro, endereço ou CEP. Exemplos: <code>our</code>, <code>ouri</code>, <code>varze</code>.</li>
-            <li>Use os filtros de distribuidora (<code>RGE</code>, <code>PTA</code>, <code>STA</code>, <code>PIR</code>) para refinar a lista.</li>
-            <li>Para copiar os dados de uma agência, clique no botão de prancheta no canto direito do cartão, ou clique no ícone de mapa para abrir no Google Maps.</li>
+          <figure class="tutorial-guide-card">
+            <a href="img/tutorial-guia.jpg" target="_blank" rel="noopener" class="tutorial-guide-link" title="Clique para abrir o guia em tela cheia">
+              <img
+                src="img/tutorial-guia.jpg"
+                alt="Guia rápido visual de como usar o Buscador de Agências, Pausas, Tela Ativa, Bloco de Notas para 3 clientes, Textos Salvos com Backup em TXT e janela externa Picture-in-Picture"
+                class="tutorial-guide-img"
+                loading="lazy"
+              >
+            </a>
+            <figcaption class="tutorial-guide-caption">
+              <span><i class="bi bi-zoom-in me-1" aria-hidden="true"></i>Clique na imagem para ampliar em tela cheia</span>
+              <a href="img/tutorial-guia.jpg" target="_blank" rel="noopener" class="tutorial-guide-open">
+                Abrir maior <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
+              </a>
+            </figcaption>
+          </figure>
+
+          <hr class="border-secondary">
+
+          <h6 class="mb-2"><i class="bi bi-list-check me-1" aria-hidden="true"></i> Resumo rápido passo a passo</h6>
+          <ol class="mb-3 tutorial-steps-list">
+            <li><strong>Buscar agências:</strong> digite a cidade, bairro, endereço ou CEP (ex.: <code>our</code>, <code>varze</code>), use os filtros (<code>RGE</code>, <code>PTA</code>, <code>STA</code>, <code>PIR</code>, <code>Abertas agora</code>) e clique no ícone de prancheta para copiar ou no mapa para abrir no Google Maps.</li>
+            <li><strong>Pausas e Relógio flutuante (🖥️):</strong> clique em <code>Pausas</code> para agendar seus 3 alarmes. Clicando no ícone de monitor <code>🖥️</code>, abre um mini relógio flutuante sem bordas por cima de outros programas e impede a tela de apagar.</li>
+            <li><strong>Bloco de Notas para 3 clientes (📝 Notas):</strong> use as abas coloridas <code>Cliente 1</code>, <code>Cliente 2</code> e <code>Cliente 3</code> (atalho <code>Alt+1/2/3</code>) para não misturar atendimentos. Na aba <code>Salvos</code>, guarde textos prontos, busque pelo título e use <code>Backup (.txt)</code> para guardar uma cópia no PC.</li>
+            <li><strong>Notas por cima de outros apps (Picture-in-Picture):</strong> clique no ícone de destacar janela no topo das Notas para usá-las flutuando sobre WhatsApp, Excel ou o sistema de atendimento. Para juntar o <strong>Relógio + Tela Ativa</strong> na mesma janela, clique no ícone de monitor <code>🖥️</code> ao lado das abas.</li>
           </ol>
+
           <hr class="border-secondary">
           <h6 class="mb-2"><i class="bi bi-link-45deg"></i> Sites oficiais para conferência</h6>
           <p class="mb-2">Confirme endereços e horários nos canais oficiais:</p>

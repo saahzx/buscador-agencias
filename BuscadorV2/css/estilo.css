@@ -1134,6 +1134,59 @@ mark.search-highlight {
   border-color: rgba(148, 163, 184, .14);
 }
 
+/* Guia visual ilustrado dentro do modal de instruções (?) */
+.tutorial-guide-card {
+  margin: 0 0 14px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid rgba(148, 163, 184, .22);
+  background: #08101e;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, .36);
+}
+
+.tutorial-guide-link {
+  display: block;
+  cursor: zoom-in;
+}
+
+.tutorial-guide-img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.tutorial-guide-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 13px;
+  font-size: .78rem;
+  color: #94a3b8;
+  border-top: 1px solid rgba(148, 163, 184, .14);
+  background: rgba(15, 23, 42, .82);
+}
+
+.tutorial-guide-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #7dd3fc;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.tutorial-guide-open:hover {
+  color: #bae6fd;
+  text-decoration: underline;
+}
+
+.tutorial-steps-list li {
+  margin-bottom: 7px;
+  line-height: 1.5;
+}
+
 .toast-container { z-index: 1090; }
 
 .season-layer {
