@@ -1,5 +1,5 @@
 /* Service Worker do Buscador V2 — permite instalar como App (PWA) e consultar agências offline. */
-const CACHE_NAME = 'buscador-v2-cache-v12';
+const CACHE_NAME = 'buscador-v2-cache-v14';
 
 const APP_SHELL = [
   './',
@@ -42,9 +42,8 @@ self.addEventListener('fetch', event => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
-  // Nunca intercepta chamadas externas (Supabase, CDN etc.) nem músicas grandes (natal/anonovo)
-  const isLargeMusic = url.pathname.endsWith('/natal.mp3') || url.pathname.endsWith('/anonovo.mp3');
-  if (url.origin !== self.location.origin || isLargeMusic) {
+  // Nunca intercepta chamadas externas (YouTube, Supabase, CDN etc.)
+  if (url.origin !== self.location.origin) {
     return;
   }
 

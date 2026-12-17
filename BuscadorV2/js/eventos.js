@@ -27,9 +27,15 @@
 
   const holidayPlayer = document.getElementById('holidayPlayer');
   const holidayTrackName = document.getElementById('holidayTrackName');
-  const holidayAudio = document.getElementById('holidayAudio');
+  const holidayTrackCredit = document.getElementById('holidayTrackCredit');
+  const holidayYtLink = document.getElementById('holidayYtLink');
+  const holidayYtMount = document.getElementById('holidayYtMount');
+  const holidayYtFallback = document.getElementById('holidayYtFallback');
+  const holidayYtFallbackText = document.getElementById('holidayYtFallbackText');
+  const holidayYtFallbackLink = document.getElementById('holidayYtFallbackLink');
   const playerToggleBtn = document.getElementById('playerToggleBtn');
   const playerMuteBtn = document.getElementById('playerMuteBtn');
+  const playerSizeBtn = document.getElementById('playerSizeBtn');
   const playerCloseBtn = document.getElementById('playerCloseBtn');
 
   const eventClasses = ['event-junina', 'event-halloween', 'event-christmas', 'event-newyear', 'event-love', 'event-brasil'];
@@ -45,7 +51,7 @@
   };
   const themeNames = { default: 'Padrão', purple: 'Roxo', matrix: 'Matrix' };
 
-  const TARGET_VOLUME = 0.36;
+  const TARGET_VOLUME_YT = 38; // Escala 0-100 da API oficial do YouTube (volume ambiente suave)
   const TOTAL_SHEETS = 3; // 3 folhas físicas giratórias = Capa + 3 aberturas duplas (6 páginas internas)
 
   let activeEvent = 'none';
@@ -54,7 +60,15 @@
   let currentBooklet = null;
   let flippedCount = 0; // 0 = Capa fechada, 1 = Págs 1-2, 2 = Págs 3-4, 3 = Págs 5-6 (Final com imagem)
   let sheetElements = [];
-  let loadedTrackSrc = '';
+  let loadedVideoId = '';
+  let ytApiPromise = null;
+  let ytPlayer = null;
+  let ytPlayerReady = false;
+  let ytState = -1; // -1 unstarted, 0 ended, 1 playing, 2 paused, 3 buffering, 5 cued
+  let ytIsMuted = false;
+  let ytFailed = false;
+  let pendingPlayRequest = false;
+  let autoplayCheckTimer = null;
   let userSilencedMusic = false;
   let musicBlockedByBrowser = false;
   let previousFocus = null;
@@ -103,9 +117,11 @@
       return {
         theme: 'christmas',
         kicker,
-        audioSrc: 'audio/natal.mp3',
+        youtubeId: 'E8gmARGvPlI',
+        youtubeUrl: 'https://www.youtube.com/watch?v=E8gmARGvPlI',
         trackShort: 'Last Christmas',
         trackFull: 'Last Christmas — Wham!',
+        trackCredit: 'WhamVEVO',
         cover: {
           badge: 'Edição Especial • Atendentes',
           emblem: '🎄',
@@ -183,9 +199,11 @@
     return {
       theme: 'newyear',
       kicker,
-      audioSrc: 'audio/anonovo.mp3',
+      youtubeId: '04854XqcfCY',
+      youtubeUrl: 'https://www.youtube.com/watch?v=04854XqcfCY',
       trackShort: 'We Are the Champions',
       trackFull: 'We Are the Champions — Queen',
+      trackCredit: 'Queen Official',
       cover: {
         badge: `Edição Especial • ${holiday.year}`,
         emblem: '🎆',
@@ -369,10 +387,70 @@
     }
   }
 
-  // --- Controle de música (Natal vs Ano Novo) ---
+  // --- Controle de música via Embed Oficial do YouTube (conforme Termos do YouTube) ---
+  function isHolidayMusicPlaying() {
+    return ytState === 1;
+  }
+
+  function isHolidayMusicActive() {
+    return Boolean(holidayPlayer?.classList.contains('show')) && (ytState === 1 || ytState === 3);
+  }
+
+  function clearMusicTimers() {
+    if (fadeTimer) {
+      clearInterval(fadeTimer);
+      fadeTimer = null;
+    }
+    if (autoplayCheckTimer) {
+      clearTimeout(autoplayCheckTimer);
+      autoplayCheckTimer = null;
+    }
+  }
+
+  function setYouTubeFallback(visible, message = '', url = '') {
+    ytFailed = visible;
+    if (!holidayYtFallback) return;
+    holidayYtFallback.classList.toggle('d-none', !visible);
+    if (visible) {
+      if (holidayYtFallbackText) {
+        holidayYtFallbackText.textContent = message || 'YouTube indisponível nesta rede ou offline.';
+      }
+      if (holidayYtFallbackLink && url) {
+        holidayYtFallbackLink.href = url;
+      }
+    }
+  }
+
+  function syncBookletTrackMeta(booklet = currentBooklet) {
+    if (!booklet) return;
+    if (holidayTrackName) holidayTrackName.textContent = booklet.trackShort;
+    if (holidayTrackCredit) {
+      holidayTrackCredit.innerHTML = `<i class="bi bi-youtube" aria-hidden="true"></i><span>${booklet.trackCredit || 'YouTube oficial'}</span>`;
+    }
+    if (holidayYtLink && booklet.youtubeUrl) {
+      holidayYtLink.href = booklet.youtubeUrl;
+    }
+    if (holidayYtFallbackLink && booklet.youtubeUrl) {
+      holidayYtFallbackLink.href = booklet.youtubeUrl;
+    }
+  }
+
+  function showHolidayPlayerCard() {
+    if (!holidayPlayer) return;
+    holidayPlayer.classList.add('show');
+    holidayPlayer.setAttribute('aria-hidden', 'false');
+  }
+
+  function hideHolidayPlayerCard() {
+    if (!holidayPlayer) return;
+    holidayPlayer.classList.remove('show', 'playing');
+    holidayPlayer.setAttribute('aria-hidden', 'true');
+  }
+
   function updatePlayerUI() {
-    if (!holidayAudio || !holidayPlayer) return;
-    const isPlaying = !holidayAudio.paused && !holidayAudio.ended;
+    if (!holidayPlayer) return;
+    const isPlaying = isHolidayMusicPlaying();
+    const isBuffering = ytState === 3;
     holidayPlayer.classList.toggle('playing', isPlaying);
 
     if (playerToggleBtn) {
@@ -381,17 +459,25 @@
         : '<i class="bi bi-play-fill" aria-hidden="true"></i>';
     }
     if (playerMuteBtn) {
-      playerMuteBtn.innerHTML = holidayAudio.muted
+      playerMuteBtn.innerHTML = ytIsMuted
         ? '<i class="bi bi-volume-mute-fill" aria-hidden="true"></i>'
         : '<i class="bi bi-volume-up-fill" aria-hidden="true"></i>';
     }
 
     if (currentBooklet) {
-      if (holidayTrackName) holidayTrackName.textContent = currentBooklet.trackShort;
+      syncBookletTrackMeta(currentBooklet);
       if (holidayMusicLabel) {
-        if (isPlaying) holidayMusicLabel.textContent = `Tocando: ${currentBooklet.trackFull}`;
-        else if (musicBlockedByBrowser) holidayMusicLabel.textContent = `Clique em "Tocar" ou abra o livro para ouvir ${currentBooklet.trackShort}`;
-        else holidayMusicLabel.textContent = `Pausada: ${currentBooklet.trackFull}`;
+        if (ytFailed) {
+          holidayMusicLabel.textContent = `YouTube indisponível — abra ${currentBooklet.trackShort} no YouTube`;
+        } else if (isPlaying) {
+          holidayMusicLabel.textContent = `Tocando no YouTube: ${currentBooklet.trackFull}`;
+        } else if (isBuffering) {
+          holidayMusicLabel.textContent = `Carregando YouTube: ${currentBooklet.trackShort}...`;
+        } else if (musicBlockedByBrowser) {
+          holidayMusicLabel.textContent = `Clique em "Tocar" ou no player do YouTube para ouvir ${currentBooklet.trackShort}`;
+        } else {
+          holidayMusicLabel.textContent = `Pronta no YouTube: ${currentBooklet.trackFull}`;
+        }
       }
       if (bookletMusicBtn && bookletMusicBtnText) {
         const icon = bookletMusicBtn.querySelector('i');
@@ -401,16 +487,22 @@
     }
   }
 
-  function fadeInVolume(audioEl, target = TARGET_VOLUME, durationMs = 1100) {
+  function fadeInYouTubeVolume(target = TARGET_VOLUME_YT, durationMs = 1100) {
+    if (!ytPlayer || !ytPlayerReady || ytIsMuted) return;
     if (fadeTimer) clearInterval(fadeTimer);
-    audioEl.volume = 0;
-    const steps = 16;
-    const stepTime = Math.max(30, Math.floor(durationMs / steps));
+    try { ytPlayer.setVolume(0); } catch { return; }
+    const steps = 14;
+    const stepTime = Math.max(40, Math.floor(durationMs / steps));
     let currentStep = 0;
     fadeTimer = setInterval(() => {
+      if (!ytPlayer || !ytPlayerReady || !isHolidayMusicPlaying()) {
+        clearInterval(fadeTimer);
+        fadeTimer = null;
+        return;
+      }
       currentStep += 1;
       const ratio = Math.min(1, currentStep / steps);
-      audioEl.volume = Number((target * ratio).toFixed(3));
+      try { ytPlayer.setVolume(Math.round(target * ratio)); } catch {}
       if (ratio >= 1) {
         clearInterval(fadeTimer);
         fadeTimer = null;
@@ -418,49 +510,240 @@
     }, stepTime);
   }
 
-  function ensureTrackLoaded(src) {
-    if (!holidayAudio || !src) return;
-    if (loadedTrackSrc !== src) {
-      if (fadeTimer) { clearInterval(fadeTimer); fadeTimer = null; }
-      holidayAudio.pause();
-      holidayAudio.src = src;
-      holidayAudio.load();
-      loadedTrackSrc = src;
+  function scheduleAutoplayCheck() {
+    if (autoplayCheckTimer) clearTimeout(autoplayCheckTimer);
+    autoplayCheckTimer = setTimeout(() => {
+      autoplayCheckTimer = null;
+      if (!isHolidayMusicPlaying() && !userSilencedMusic && !ytFailed) {
+        musicBlockedByBrowser = true;
+        updatePlayerUI();
+        log('Autoplay bloqueado pelo navegador; player do YouTube pronto para iniciar ao clicar.');
+      }
+    }, 1800);
+  }
+
+  function loadYouTubeApi() {
+    if (window.YT && typeof window.YT.Player === 'function') {
+      return Promise.resolve(window.YT);
     }
+    if (ytApiPromise) return ytApiPromise;
+
+    ytApiPromise = new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        ytApiPromise = null;
+        reject(new Error('Tempo limite ao carregar a API do YouTube.'));
+      }, 10000);
+
+      const previousReady = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => {
+        clearTimeout(timeout);
+        if (typeof previousReady === 'function') {
+          try { previousReady(); } catch {}
+        }
+        resolve(window.YT);
+      };
+
+      const existingScript = document.querySelector('script[src*="youtube.com/iframe_api"]');
+      if (!existingScript) {
+        const script = document.createElement('script');
+        script.src = 'https://www.youtube.com/iframe_api';
+        script.async = true;
+        script.onerror = () => {
+          clearTimeout(timeout);
+          ytApiPromise = null;
+          reject(new Error('Falha ao carregar o script do YouTube.'));
+        };
+        document.head.append(script);
+      }
+    });
+
+    return ytApiPromise;
+  }
+
+  function buildYouTubeEmbedUrl(videoId, autoPlay) {
+    const query = new URLSearchParams({
+      enablejsapi: '1',
+      controls: '1',
+      rel: '0',
+      playsinline: '1',
+      iv_load_policy: '3',
+      autoplay: autoPlay ? '1' : '0'
+    });
+    if (location.protocol === 'http:' || location.protocol === 'https:') {
+      query.set('origin', location.origin);
+    }
+    return `https://www.youtube.com/embed/${encodeURIComponent(videoId)}?${query.toString()}`;
+  }
+
+  async function ensureYouTubePlayer(booklet, autoPlay = true) {
+    if (!booklet?.youtubeId || !holidayYtMount) return false;
+    syncBookletTrackMeta(booklet);
+    setYouTubeFallback(false);
+    showHolidayPlayerCard();
+    pendingPlayRequest = autoPlay;
+
+    // O YouTube exige cabeçalho HTTP Referer (erro 153 ocorre quando o HTML é aberto via file://)
+    if (location.protocol === 'file:') {
+      setYouTubeFallback(
+        true,
+        'O player do YouTube exige abrir o site via servidor (http://localhost ou Netlify), não por arquivo local.',
+        booklet.youtubeUrl
+      );
+      updatePlayerUI();
+      log('Embed do YouTube bloqueado em file:// (erro 153). Teste em http://localhost ou no Netlify.');
+      return false;
+    }
+
+    let YT;
+    try {
+      YT = await loadYouTubeApi();
+    } catch (error) {
+      setYouTubeFallback(true, 'Não foi possível conectar ao YouTube (offline ou bloqueado na rede).', booklet.youtubeUrl);
+      updatePlayerUI();
+      log(`YouTube indisponível: ${error.message}`);
+      return false;
+    }
+
+    if (!ytPlayer) {
+      const initialVideoId = booklet.youtubeId;
+      loadedVideoId = initialVideoId;
+      ytPlayerReady = false;
+
+      // Cria o iframe explicitamente com referrerpolicy para evitar o erro 153 do YouTube
+      const iframe = document.createElement('iframe');
+      iframe.id = 'holidayYtIframe';
+      iframe.title = booklet.trackFull || 'Player oficial do YouTube';
+      iframe.src = buildYouTubeEmbedUrl(initialVideoId, autoPlay);
+      iframe.width = '100%';
+      iframe.height = '200';
+      iframe.setAttribute('frameborder', '0');
+      iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+      iframe.referrerPolicy = 'strict-origin-when-cross-origin';
+      iframe.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share');
+      iframe.allowFullscreen = true;
+      holidayYtMount.replaceChildren(iframe);
+
+      ytPlayer = new YT.Player(iframe, {
+        events: {
+          onReady(event) {
+            ytPlayerReady = true;
+            try {
+              event.target.unMute();
+              ytIsMuted = false;
+              event.target.setVolume(TARGET_VOLUME_YT);
+            } catch {}
+            const desiredId = currentBooklet?.youtubeId || initialVideoId;
+            if (desiredId !== initialVideoId) {
+              loadedVideoId = desiredId;
+              try {
+                if (pendingPlayRequest && !userSilencedMusic && holidayPlayer?.classList.contains('show')) {
+                  event.target.loadVideoById(desiredId);
+                  scheduleAutoplayCheck();
+                } else {
+                  event.target.cueVideoById(desiredId);
+                }
+              } catch {}
+            } else if (pendingPlayRequest && !userSilencedMusic && holidayPlayer?.classList.contains('show')) {
+              try { event.target.playVideo(); } catch {}
+              scheduleAutoplayCheck();
+            }
+            updatePlayerUI();
+          },
+          onStateChange(event) {
+            ytState = event.data;
+            if (ytState === YT.PlayerState.PLAYING) {
+              if (autoplayCheckTimer) {
+                clearTimeout(autoplayCheckTimer);
+                autoplayCheckTimer = null;
+              }
+              musicBlockedByBrowser = false;
+              setYouTubeFallback(false);
+              try { ytIsMuted = Boolean(event.target.isMuted()); } catch {}
+              if (pendingPlayRequest) {
+                pendingPlayRequest = false;
+                fadeInYouTubeVolume(TARGET_VOLUME_YT, 900);
+              }
+              log(`YouTube tocando: ${currentBooklet?.trackFull || loadedVideoId}`);
+            } else if (ytState === YT.PlayerState.ENDED) {
+              if (!userSilencedMusic && holidayPlayer?.classList.contains('show')) {
+                try {
+                  event.target.seekTo(0, true);
+                  event.target.playVideo();
+                } catch {}
+              }
+            }
+            updatePlayerUI();
+          },
+          onError(event) {
+            clearMusicTimers();
+            ytState = -1;
+            const code = event?.data;
+            const msg = code === 153
+              ? 'Erro 153 do YouTube: o navegador não enviou o cabeçalho Referer (teste via localhost ou HTTPS).'
+              : 'Este vídeo não pôde ser reproduzido aqui. Abra diretamente no YouTube.';
+            setYouTubeFallback(
+              true,
+              msg,
+              currentBooklet?.youtubeUrl || 'https://www.youtube.com/'
+            );
+            updatePlayerUI();
+            log(`Erro no player do YouTube (código ${code}).`);
+          }
+        }
+      });
+      return true;
+    }
+
+    if (!ytPlayerReady) {
+      loadedVideoId = booklet.youtubeId;
+      return true;
+    }
+
+    try {
+      if (loadedVideoId !== booklet.youtubeId) {
+        loadedVideoId = booklet.youtubeId;
+        if (autoPlay) {
+          ytPlayer.loadVideoById(booklet.youtubeId);
+          scheduleAutoplayCheck();
+        } else {
+          ytPlayer.cueVideoById(booklet.youtubeId);
+        }
+      } else if (autoPlay) {
+        ytPlayer.unMute();
+        ytIsMuted = false;
+        ytPlayer.setVolume(TARGET_VOLUME_YT);
+        ytPlayer.playVideo();
+        scheduleAutoplayCheck();
+      }
+    } catch {
+      setYouTubeFallback(true, 'Erro ao iniciar vídeo no YouTube.', booklet.youtubeUrl);
+    }
+
+    updatePlayerUI();
+    return true;
   }
 
   async function startHolidayMusic(booklet = currentBooklet) {
-    if (!holidayAudio || !booklet) return false;
-    ensureTrackLoaded(booklet.audioSrc);
-    try {
-      userSilencedMusic = false;
-      holidayAudio.muted = false;
-      holidayAudio.volume = 0;
-      await holidayAudio.play();
-      fadeInVolume(holidayAudio, TARGET_VOLUME, 1100);
-      musicBlockedByBrowser = false;
-      holidayPlayer?.classList.add('show');
-      updatePlayerUI();
-      log(`Música iniciada: ${booklet.trackFull}`);
-      return true;
-    } catch {
-      musicBlockedByBrowser = true;
-      updatePlayerUI();
-      log('Autoplay bloqueado pelo navegador; música pronta para iniciar ao abrir o livro.');
-      return false;
-    }
+    if (!booklet) return false;
+    userSilencedMusic = false;
+    musicBlockedByBrowser = false;
+    return ensureYouTubePlayer(booklet, true);
   }
 
   function stopHolidayMusic(hidePlayer = true) {
-    if (fadeTimer) {
-      clearInterval(fadeTimer);
-      fadeTimer = null;
+    clearMusicTimers();
+    pendingPlayRequest = false;
+    ytState = -1;
+    if (ytPlayer && ytPlayerReady) {
+      try {
+        ytPlayer.stopVideo();
+      } catch {
+        try { ytPlayer.pauseVideo(); } catch {}
+      }
     }
-    if (holidayAudio) {
-      holidayAudio.pause();
-      try { holidayAudio.currentTime = 0; } catch {}
+    if (hidePlayer) {
+      hideHolidayPlayerCard();
     }
-    if (hidePlayer) holidayPlayer?.classList.remove('show');
     updatePlayerUI();
   }
 
@@ -535,7 +818,7 @@
         enterBtn.innerHTML = '<i class="bi bi-check2-circle" aria-hidden="true"></i> Entrar no Buscador';
         enterBtn.addEventListener('click', event => {
           event.stopPropagation();
-          closeHolidayCelebration(!holidayAudio?.paused);
+          closeHolidayCelebration(isHolidayMusicActive());
         });
         content.append(enterBtn);
       }
@@ -664,7 +947,7 @@
       startHolidayMusic(currentBooklet);
     }
     if (flippedCount >= TOTAL_SHEETS) {
-      closeHolidayCelebration(!holidayAudio?.paused);
+      closeHolidayCelebration(isHolidayMusicActive());
       return;
     }
     const targetSheet = sheetElements[flippedCount];
@@ -729,11 +1012,13 @@
       } catch {}
     }
 
-    ensureTrackLoaded(currentBooklet.audioSrc);
+    syncBookletTrackMeta(currentBooklet);
     updatePlayerUI();
 
     if (autoPlayMusic) {
       startHolidayMusic(currentBooklet);
+    } else {
+      ensureYouTubePlayer(currentBooklet, false);
     }
   }
 
@@ -877,54 +1162,71 @@
   bookletNextBtn?.addEventListener('click', flipForward);
 
   bookletMusicBtn?.addEventListener('click', async () => {
-    if (!holidayAudio || !currentBooklet) return;
-    if (holidayAudio.paused) {
-      await startHolidayMusic(currentBooklet);
-    } else {
+    if (!currentBooklet) return;
+    if (isHolidayMusicPlaying()) {
       userSilencedMusic = true;
-      holidayAudio.pause();
+      pendingPlayRequest = false;
+      try { ytPlayer?.pauseVideo(); } catch {}
       updatePlayerUI();
+    } else {
+      await startHolidayMusic(currentBooklet);
     }
   });
 
   holidayClose?.addEventListener('click', () => {
-    closeHolidayCelebration(!musicBlockedByBrowser && !holidayAudio?.paused);
+    closeHolidayCelebration(!musicBlockedByBrowser && isHolidayMusicActive());
   });
 
   holidayBackdrop?.addEventListener('click', event => {
     if (event.target === holidayBackdrop) {
-      closeHolidayCelebration(!musicBlockedByBrowser && !holidayAudio?.paused);
+      closeHolidayCelebration(!musicBlockedByBrowser && isHolidayMusicActive());
     }
   });
 
   playerToggleBtn?.addEventListener('click', async () => {
-    if (!holidayAudio) return;
-    if (holidayAudio.paused) {
-      userSilencedMusic = false;
-      try {
-        await holidayAudio.play();
-        if (holidayAudio.volume < 0.05) fadeInVolume(holidayAudio, TARGET_VOLUME, 600);
-      } catch {}
-    } else {
+    if (!currentBooklet) return;
+    if (isHolidayMusicPlaying()) {
       userSilencedMusic = true;
-      holidayAudio.pause();
+      pendingPlayRequest = false;
+      try { ytPlayer?.pauseVideo(); } catch {}
+    } else if (ytPlayer && ytPlayerReady && loadedVideoId === currentBooklet.youtubeId) {
+      userSilencedMusic = false;
+      musicBlockedByBrowser = false;
+      showHolidayPlayerCard();
+      try { ytPlayer.playVideo(); } catch {}
+    } else {
+      await startHolidayMusic(currentBooklet);
     }
     updatePlayerUI();
   });
 
   playerMuteBtn?.addEventListener('click', () => {
-    if (!holidayAudio) return;
-    holidayAudio.muted = !holidayAudio.muted;
+    if (!ytPlayer || !ytPlayerReady) return;
+    try {
+      if (ytIsMuted) {
+        ytPlayer.unMute();
+        ytIsMuted = false;
+      } else {
+        ytPlayer.mute();
+        ytIsMuted = true;
+      }
+    } catch {}
     updatePlayerUI();
+  });
+
+  playerSizeBtn?.addEventListener('click', () => {
+    if (!holidayPlayer) return;
+    const expanded = holidayPlayer.classList.toggle('expanded');
+    playerSizeBtn.innerHTML = expanded
+      ? '<i class="bi bi-arrows-angle-contract" aria-hidden="true"></i>'
+      : '<i class="bi bi-arrows-angle-expand" aria-hidden="true"></i>';
+    playerSizeBtn.title = expanded ? 'Compactar player' : 'Expandir player';
   });
 
   playerCloseBtn?.addEventListener('click', () => {
     userSilencedMusic = true;
     stopHolidayMusic(true);
   });
-
-  holidayAudio?.addEventListener('play', updatePlayerUI);
-  holidayAudio?.addEventListener('pause', updatePlayerUI);
 
   eventStatus?.addEventListener('click', () => {
     if (activeSpecialHoliday) {
@@ -1016,7 +1318,7 @@
   document.addEventListener('keydown', event => {
     if (holidayBackdrop?.classList.contains('show')) {
       if (event.key === 'Escape') {
-        closeHolidayCelebration(!musicBlockedByBrowser && !holidayAudio?.paused);
+        closeHolidayCelebration(!musicBlockedByBrowser && isHolidayMusicActive());
         return;
       }
       if (event.key === 'ArrowRight') {
