@@ -1,0 +1,16 @@
+# Backups e relatórios locais do atualizador
+ATUALIZADOR/backups/
+ATUALIZADOR/relatorio-alteracoes.txt
+
+# Arquivos antigos / duplicados mantidos apenas localmente
+AgenciasHelper/
+buscadoragencia.html
+/*.mp3
+
+# Sistema e ambiente
+.env
+.env.*
+node_modules/
+Thumbs.db
+Desktop.ini
+.DS_Store

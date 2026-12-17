@@ -1,0 +1,382 @@
+/* =========================================================
+   BUSCADOR V2 — RELÓGIO, ALARMES DE PAUSAS E STATUS ABERTO
+   ========================================================= */
+
+/* Badge de status Aberto / Fechado nos cartões de agência */
+.open-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: .71rem;
+  font-weight: 800;
+  letter-spacing: .02em;
+  border: 1px solid var(--border);
+  background: rgba(148, 163, 184, .12);
+  color: #cbd5e1;
+}
+
+.open-status-badge::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+}
+
+.open-status-badge.status-open {
+  color: #86efac;
+  background: rgba(74, 222, 128, .13);
+  border-color: rgba(74, 222, 128, .32);
+}
+
+.open-status-badge.status-closing {
+  color: #fde68a;
+  background: rgba(250, 204, 21, .14);
+  border-color: rgba(250, 204, 21, .36);
+}
+
+.open-status-badge.status-closed {
+  color: #fda4af;
+  background: rgba(251, 113, 133, .12);
+  border-color: rgba(251, 113, 133, .30);
+}
+
+.open-status-badge.status-notice {
+  color: #fdba74;
+  background: rgba(249, 115, 22, .14);
+  border-color: rgba(249, 115, 22, .34);
+}
+
+/* Chip de filtro rápido "Abertas agora" */
+.filter-chip-open {
+  margin-left: 4px;
+}
+
+.filter-chip-open .dot-open {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #4ade80;
+  box-shadow: 0 0 8px rgba(74, 222, 128, .55);
+}
+
+.filter-chip-open.active {
+  background: rgba(74, 222, 128, .16) !important;
+  border-color: rgba(74, 222, 128, .48) !important;
+  color: #bbf7d0 !important;
+}
+
+/* Botão do Relógio & Pausas na toolbar (integrado à família .tool-btn) */
+.clock-pause-btn i {
+  color: #94a3b8;
+}
+
+.clock-pause-btn.timer-active {
+  border-color: rgba(250, 204, 21, .50);
+  background: rgba(250, 204, 21, .14);
+  color: #fef08a;
+}
+
+.clock-pause-btn.timer-active i {
+  color: #fde68a;
+}
+
+.clock-live-time {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: .88rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.clock-pause-btn.timer-active .clock-live-time {
+  color: #fde68a;
+}
+
+.clock-next-hint {
+  font-size: .76rem;
+  font-weight: 600;
+  color: #94a3b8;
+  border-left: 1px solid rgba(148, 163, 184, .22);
+  padding-left: 8px;
+}
+
+.clock-pause-btn.timer-active .clock-next-hint {
+  color: #fef08a;
+  border-left-color: rgba(250, 204, 21, .35);
+}
+
+/* Modal de Relógio e Alarmes de Pausas */
+.pause-modal-clock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  border-radius: 16px;
+  background: rgba(2, 6, 23, .65);
+  border: 1px solid rgba(125, 211, 252, .22);
+}
+
+.pause-big-clock {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 2rem;
+  font-weight: 800;
+  letter-spacing: .04em;
+  color: #f8fafc;
+  line-height: 1.1;
+}
+
+.pause-clock-date {
+  font-size: .80rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.pause-active-timer {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  background: rgba(250, 204, 21, .12);
+  border: 1px solid rgba(250, 204, 21, .38);
+  color: #fef08a;
+  font-size: .88rem;
+  font-weight: 700;
+}
+
+.pause-active-timer.show {
+  display: flex;
+}
+
+.pause-cards-grid {
+  display: grid;
+  gap: 12px;
+}
+
+.pause-item-card {
+  padding: 14px 15px;
+  border-radius: 16px;
+  border: 1px solid rgba(148, 163, 184, .18);
+  background: rgba(15, 23, 42, .72);
+  transition: border-color .16s ease;
+}
+
+.pause-item-card.enabled {
+  border-color: rgba(125, 211, 252, .34);
+}
+
+.pause-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 11px;
+}
+
+.pause-item-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  color: #f8fafc;
+  font-size: .96rem;
+}
+
+.pause-duration-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: .72rem;
+  font-weight: 700;
+  background: rgba(56, 189, 248, .14);
+  border: 1px solid rgba(125, 211, 252, .28);
+  color: #7dd3fc;
+}
+
+.pause-time-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.pause-time-field label {
+  display: block;
+  font-size: .74rem;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 4px;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+}
+
+.pause-time-input {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, .24);
+  background: rgba(2, 6, 23, .75);
+  color: #f8fafc;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: .95rem;
+  font-weight: 700;
+}
+
+.pause-time-input:focus {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: 0 0 0 .18rem rgba(56, 189, 248, .14);
+}
+
+.pause-options-row {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(148, 163, 184, .14);
+  font-size: .84rem;
+}
+
+.pause-options-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+
+.pause-volume-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: #cbd5e1;
+  font-size: .82rem;
+  font-weight: 600;
+}
+
+.pause-volume-row i {
+  color: #7dd3fc;
+  font-size: .95rem;
+}
+
+.pause-volume-range {
+  width: 140px;
+  cursor: pointer;
+}
+
+.pause-volume-value {
+  min-width: 38px;
+  text-align: right;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: .80rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+/* Tela de Alarme Tocando (impossível de ignorar) */
+.alarm-ring-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 27000;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(2, 6, 23, .82);
+  backdrop-filter: blur(10px);
+}
+
+.alarm-ring-backdrop.show {
+  display: flex;
+}
+
+.alarm-ring-card {
+  width: min(460px, 100%);
+  border-radius: 24px;
+  padding: 28px 24px 22px;
+  text-align: center;
+  border: 2px solid rgba(250, 204, 21, .55);
+  background:
+    radial-gradient(circle at 50% 0%, rgba(250, 204, 21, .20), transparent 52%),
+    linear-gradient(180deg, #161d2e, #050a18);
+  box-shadow: 0 28px 90px rgba(0, 0, 0, .72), 0 0 42px rgba(250, 204, 21, .22);
+  animation: alarmPulseCard 1.4s ease-in-out infinite;
+}
+
+.alarm-ring-card.mode-end {
+  border-color: rgba(74, 222, 128, .58);
+  background:
+    radial-gradient(circle at 50% 0%, rgba(74, 222, 128, .22), transparent 52%),
+    linear-gradient(180deg, #0f241c, #040c14);
+  box-shadow: 0 28px 90px rgba(0, 0, 0, .72), 0 0 42px rgba(74, 222, 128, .22);
+}
+
+@keyframes alarmPulseCard {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.018); }
+}
+
+.alarm-ring-icon {
+  width: 68px;
+  height: 68px;
+  margin: 0 auto 14px;
+  border-radius: 22px;
+  display: grid;
+  place-items: center;
+  font-size: 2.1rem;
+  background: rgba(250, 204, 21, .16);
+  border: 1px solid rgba(250, 204, 21, .4);
+}
+
+.alarm-ring-card.mode-end .alarm-ring-icon {
+  background: rgba(74, 222, 128, .16);
+  border-color: rgba(74, 222, 128, .4);
+}
+
+.alarm-ring-title {
+  margin: 0 0 8px;
+  font-size: 1.5rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.alarm-ring-desc {
+  margin: 0 0 20px;
+  color: #cbd5e1;
+  font-size: .95rem;
+  line-height: 1.5;
+}
+
+.alarm-ring-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* Botão discreto Instalar App (PWA) */
+.pwa-install-btn.d-none {
+  display: none !important;
+}
+
+@media (max-width: 640px) {
+  .pause-time-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .pause-time-grid > button {
+    grid-column: 1 / -1;
+  }
+  .clock-next-hint {
+    display: none;
+  }
+}
