@@ -203,7 +203,111 @@
     }
   }
 
-  function renderEmpty(icon, title, message) {
+  function levenshteinDistance(a, b, maxAllowed = 3) {
+    if (a === b) return 0;
+    const lenA = a.length;
+    const lenB = b.length;
+    if (Math.abs(lenA - lenB) > maxAllowed) return maxAllowed + 1;
+    if (!lenA) return lenB;
+    if (!lenB) return lenA;
+
+    let prev = new Array(lenB + 1);
+    let curr = new Array(lenB + 1);
+    for (let j = 0; j <= lenB; j += 1) prev[j] = j;
+
+    for (let i = 1; i <= lenA; i += 1) {
+      curr[0] = i;
+      let rowMin = i;
+      const charA = a.charCodeAt(i - 1);
+      for (let j = 1; j <= lenB; j += 1) {
+        const cost = charA === b.charCodeAt(j - 1) ? 0 : 1;
+        const val = Math.min(
+          prev[j] + 1,
+          curr[j - 1] + 1,
+          prev[j - 1] + cost
+        );
+        curr[j] = val;
+        if (val < rowMin) rowMin = val;
+      }
+      if (rowMin > maxAllowed) return maxAllowed + 1;
+      [prev, curr] = [curr, prev];
+    }
+    return prev[lenB];
+  }
+
+  function findCitySuggestions(normalizedQuery, maxSuggestions = 5) {
+    const clean = normalizedQuery.replace(/[^\p{L}\p{N}\s-]/gu, '').trim();
+    if (clean.length < 3 || /^\d+$/.test(clean)) return [];
+
+    const maxAllowed = clean.length <= 4 ? 1 : clean.length <= 8 ? 2 : 3;
+    const seen = new Map();
+    const pool = state.activeCompany === 'ALL'
+      ? state.agencies
+      : state.agencies.filter(a => a.companyCode === state.activeCompany);
+    const source = pool.length ? pool : state.agencies;
+
+    for (const agency of source) {
+      if (!agency.cityNormalized) continue;
+      const entry = seen.get(agency.cityNormalized);
+      if (entry) {
+        entry.count += 1;
+      } else {
+        seen.set(agency.cityNormalized, {
+          city: agency.city,
+          norm: agency.cityNormalized,
+          count: 1
+        });
+      }
+    }
+
+    const candidates = [];
+    const queryWords = clean.split(' ').filter(Boolean);
+
+    for (const item of seen.values()) {
+      let bestDist = levenshteinDistance(clean, item.norm, maxAllowed);
+      let bonus = 0;
+
+      // Também compara contra palavras ou prefixos de cidades compostas (ex.: "goncalve" -> "Bento Gonçalves")
+      if (bestDist > maxAllowed || queryWords.length === 1) {
+        const words = item.norm.split(' ').filter(w => w.length >= 3);
+        for (const w of words) {
+          const d = levenshteinDistance(clean, w, Math.min(maxAllowed, 2));
+          if (d < bestDist) {
+            bestDist = d;
+            bonus = 0.25;
+          }
+        }
+      }
+
+      // Verifica erro pequeno no prefixo (ex.: digitou "soroab" para "sorocaba")
+      if (bestDist > maxAllowed && item.norm.length > clean.length) {
+        const prefix = item.norm.slice(0, clean.length);
+        const prefixMax = clean.length <= 5 ? 1 : 2;
+        const dPrefix = levenshteinDistance(clean, prefix, prefixMax);
+        if (dPrefix <= prefixMax) {
+          bestDist = dPrefix;
+          bonus = 0.4;
+        }
+      }
+
+      if (bestDist <= maxAllowed) {
+        const ratio = bestDist / Math.max(clean.length, 1);
+        if (ratio <= 0.42) {
+          const sameStart = item.norm.startsWith(clean.slice(0, 2)) ? -0.35 : 0;
+          candidates.push({
+            city: item.city,
+            score: bestDist + bonus + sameStart,
+            count: item.count
+          });
+        }
+      }
+    }
+
+    candidates.sort((a, b) => a.score - b.score || b.count - a.count || a.city.localeCompare(b.city, 'pt-BR'));
+    return candidates.slice(0, maxSuggestions).map(c => c.city);
+  }
+
+  function renderEmpty(icon, title, message, options = {}) {
     elements.results.className = '';
     elements.results.replaceChildren();
 
@@ -222,6 +326,77 @@
     paragraph.textContent = message;
 
     wrapper.append(iconElement, heading, paragraph);
+
+    if (options.relaxedCount > 0) {
+      const relaxWrap = document.createElement('div');
+      relaxWrap.className = 'empty-relax-wrap';
+      const relaxBtn = document.createElement('button');
+      relaxBtn.type = 'button';
+      relaxBtn.className = 'empty-relax-btn';
+      relaxBtn.innerHTML = `<i class="bi bi-funnel me-1" aria-hidden="true"></i>Mostrar ${pluralize(options.relaxedCount, 'resultado', 'resultados')} sem os filtros ativos`;
+      relaxBtn.addEventListener('click', () => {
+        state.activeCompany = 'ALL';
+        state.onlyOpenNow = false;
+        updateFilterCounts();
+        applyFilters();
+      });
+      relaxWrap.append(relaxBtn);
+      wrapper.append(relaxWrap);
+    }
+
+    if (Array.isArray(options.suggestions) && options.suggestions.length) {
+      const sugBox = document.createElement('div');
+      sugBox.className = 'empty-suggestions';
+
+      const sugLabel = document.createElement('div');
+      sugLabel.className = 'empty-suggestions-label';
+      sugLabel.textContent = 'Você quis dizer:';
+
+      const sugList = document.createElement('div');
+      sugList.className = 'empty-suggestions-list';
+
+      for (const cityName of options.suggestions) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'empty-suggestion-chip';
+        chip.innerHTML = `<i class="bi bi-search" aria-hidden="true"></i><span></span>`;
+        chip.querySelector('span').textContent = cityName;
+        chip.addEventListener('click', () => {
+          elements.searchInput.value = cityName;
+          applyFilters();
+          elements.searchInput.focus();
+        });
+        sugList.append(chip);
+      }
+
+      sugBox.append(sugLabel, sugList);
+      wrapper.append(sugBox);
+    }
+
+    if (options.mapsQuery) {
+      const mapsWrap = document.createElement('div');
+      mapsWrap.className = 'empty-maps-wrap';
+
+      const companyTerm = state.activeCompany === 'RGE'
+        ? 'RGE'
+        : state.activeCompany !== 'ALL'
+          ? 'CPFL'
+          : 'CPFL RGE';
+      const mapsSearch = `agencia atendimento ${companyTerm} perto de ${options.mapsQuery}, Brasil`;
+      const mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsSearch)}`;
+
+      const mapsLink = document.createElement('a');
+      mapsLink.className = 'empty-maps-btn';
+      mapsLink.href = mapsUrl;
+      mapsLink.target = '_blank';
+      mapsLink.rel = 'noopener noreferrer';
+      mapsLink.innerHTML = `<i class="bi bi-geo-alt-fill" aria-hidden="true"></i><span></span>`;
+      mapsLink.querySelector('span').textContent = `Buscar agência ${companyTerm} mais próxima de “${options.mapsQuery}” no Google Maps`;
+
+      mapsWrap.append(mapsLink);
+      wrapper.append(mapsWrap);
+    }
+
     elements.results.append(wrapper);
     elements.loadMoreWrap.classList.add('d-none');
     elements.renderSummary.textContent = '';
@@ -403,7 +578,21 @@
     }
 
     if (!state.filtered.length) {
-      renderEmpty('bi-geo-alt', 'Nenhum resultado encontrado', 'Revise o nome da cidade, bairro, CEP, endereço ou os filtros ativos.');
+      const hasExtraFilters = state.activeCompany !== 'ALL' || state.onlyOpenNow;
+      const relaxedCount = query && hasExtraFilters
+        ? state.agencies.filter(a => a.searchNormalized.includes(normalizedQuery)).length
+        : 0;
+      const suggestions = query ? findCitySuggestions(normalizedQuery, 5) : [];
+      const mapsQuery = query.length >= 2 ? query : '';
+      const emptyMsg = suggestions.length
+        ? 'Não encontramos exatamente esse termo — veja as cidades parecidas abaixo ou procure a mais próxima no mapa.'
+        : 'Revise o nome da cidade, bairro, CEP, endereço ou os filtros ativos.';
+
+      renderEmpty('bi-geo-alt', 'Nenhum resultado encontrado', emptyMsg, {
+        relaxedCount,
+        suggestions,
+        mapsQuery
+      });
       elements.resultsSummary.textContent = 'Nenhuma agência corresponde à pesquisa atual.';
       return;
     }

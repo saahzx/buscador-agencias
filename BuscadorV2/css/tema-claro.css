@@ -474,6 +474,77 @@ html.light-mode .pause-item-card.enabled {
   background: #ffffff;
 }
 
+html.light-mode .pause-shift-card {
+  background: #f2fbf6;
+  border-color: rgba(22, 163, 74, .28);
+}
+
+html.light-mode .pause-shift-card.enabled {
+  background: #ffffff;
+  border-color: rgba(22, 163, 74, .52);
+}
+
+html.light-mode .pause-shift-chip {
+  background: rgba(22, 163, 74, .11);
+  border-color: rgba(22, 163, 74, .30);
+  color: #15803d;
+}
+
+html.light-mode .empty-relax-btn {
+  background: rgba(245, 158, 11, .14);
+  border-color: rgba(217, 119, 6, .40);
+  color: #92400e;
+}
+
+html.light-mode .empty-relax-btn:hover {
+  background: rgba(245, 158, 11, .24);
+  color: #78350f;
+}
+
+html.light-mode .empty-suggestions-label {
+  color: #475569;
+}
+
+html.light-mode .empty-suggestion-chip {
+  background: rgba(2, 132, 199, .10);
+  border-color: rgba(2, 132, 199, .32);
+  color: #075985;
+}
+
+html.light-mode .empty-suggestion-chip i {
+  color: #0284c7;
+}
+
+html.light-mode .empty-suggestion-chip:hover {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+html.light-mode .empty-suggestion-chip:hover i {
+  color: #ffffff;
+}
+
+html.light-mode .empty-maps-btn {
+  background: rgba(22, 163, 74, .10);
+  border-color: rgba(22, 163, 74, .34);
+  color: #166534;
+}
+
+html.light-mode .empty-maps-btn i {
+  color: #16a34a;
+}
+
+html.light-mode .empty-maps-btn:hover {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #ffffff;
+}
+
+html.light-mode .empty-maps-btn:hover i {
+  color: #ffffff;
+}
+
 html.light-mode .pause-item-title {
   color: #0f172a;
 }

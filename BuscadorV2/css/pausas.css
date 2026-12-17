@@ -207,6 +207,37 @@
   align-items: end;
 }
 
+.pause-shift-card {
+  border-style: dashed;
+  border-color: rgba(74, 222, 128, .26);
+  background: rgba(10, 26, 24, .58);
+}
+
+.pause-shift-card.enabled {
+  border-style: solid;
+  border-color: rgba(74, 222, 128, .48);
+}
+
+.pause-shift-chip {
+  background: rgba(74, 222, 128, .14);
+  border-color: rgba(74, 222, 128, .32);
+  color: #86efac;
+}
+
+.pause-shift-grid {
+  display: grid;
+  grid-template-columns: minmax(150px, 200px) 1fr;
+  gap: 12px;
+  align-items: center;
+}
+
+.pause-shift-hint {
+  font-size: .80rem;
+  color: var(--muted);
+  line-height: 1.45;
+  padding-top: 16px;
+}
+
 .pause-time-field label {
   display: block;
   font-size: .74rem;
@@ -375,6 +406,12 @@
   }
   .pause-time-grid > button {
     grid-column: 1 / -1;
+  }
+  .pause-shift-grid {
+    grid-template-columns: 1fr;
+  }
+  .pause-shift-hint {
+    padding-top: 0;
   }
   .clock-next-hint {
     display: none;

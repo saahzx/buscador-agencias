@@ -946,6 +946,118 @@ mark.search-highlight {
   font-size: 1.12rem;
 }
 
+.empty-relax-wrap {
+  margin-top: 16px;
+}
+
+.empty-relax-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(250, 204, 21, .42);
+  background: rgba(250, 204, 21, .14);
+  color: #fef08a;
+  font-size: .85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: .16s ease;
+}
+
+.empty-relax-btn:hover,
+.empty-relax-btn:focus-visible {
+  background: rgba(250, 204, 21, .24);
+  border-color: rgba(250, 204, 21, .68);
+  color: #fff;
+  outline: none;
+}
+
+.empty-suggestions {
+  margin-top: 18px;
+}
+
+.empty-suggestions-label {
+  font-size: .82rem;
+  font-weight: 700;
+  color: #94a3b8;
+  margin-bottom: 9px;
+}
+
+.empty-suggestions-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.empty-suggestion-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(125, 211, 252, .34);
+  background: rgba(56, 189, 248, .12);
+  color: #e0f2fe;
+  font-size: .85rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform .14s ease, background-color .16s ease, border-color .16s ease;
+}
+
+.empty-suggestion-chip i {
+  display: inline;
+  margin: 0;
+  font-size: .80rem;
+  color: #7dd3fc;
+}
+
+.empty-suggestion-chip:hover,
+.empty-suggestion-chip:focus-visible {
+  background: rgba(56, 189, 248, .24);
+  border-color: rgba(125, 211, 252, .65);
+  color: #ffffff;
+  transform: translateY(-1px);
+  outline: none;
+}
+
+.empty-maps-wrap {
+  margin-top: 20px;
+}
+
+.empty-maps-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 18px;
+  border-radius: 13px;
+  border: 1px solid rgba(74, 222, 128, .36);
+  background: rgba(74, 222, 128, .12);
+  color: #bbf7d0;
+  font-size: .86rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: transform .14s ease, background-color .16s ease, border-color .16s ease;
+}
+
+.empty-maps-btn i {
+  display: inline;
+  margin: 0;
+  font-size: .96rem;
+  color: #4ade80;
+}
+
+.empty-maps-btn:hover,
+.empty-maps-btn:focus-visible {
+  background: rgba(74, 222, 128, .22);
+  border-color: rgba(74, 222, 128, .62);
+  color: #ffffff;
+  transform: translateY(-1px);
+  outline: none;
+}
+
 .load-more-wrap {
   display: flex;
   justify-content: center;

@@ -13,7 +13,11 @@
       { id: 'pausa1', name: 'Pausa 1', durationMin: 10, icon: '☕', enabled: false, start: '10:00', end: '10:10' },
       { id: 'almoco', name: 'Almoço / Intervalo', durationMin: 60, icon: '🍽️', enabled: false, start: '12:00', end: '13:00' },
       { id: 'pausa2', name: 'Pausa 2', durationMin: 10, icon: '☕', enabled: false, start: '15:30', end: '15:40' }
-    ]
+    ],
+    shiftEnd: {
+      enabled: false,
+      time: '18:00'
+    }
   };
 
   const els = {
@@ -115,6 +119,12 @@
             end: isValidTime(saved.end) ? saved.end : def.end
           };
         });
+      }
+      if (parsed.shiftEnd && typeof parsed.shiftEnd === 'object') {
+        base.shiftEnd = {
+          enabled: Boolean(parsed.shiftEnd.enabled),
+          time: isValidTime(parsed.shiftEnd.time) ? parsed.shiftEnd.time : base.shiftEnd.time
+        };
       }
       return base;
     } catch {
@@ -267,17 +277,27 @@
     sendDesktopNotification(`⏳ ${pause.name} em 1 minuto`, `Pausa agendada às ${pause.start}. Prepare-se para finalizar o atendimento.`, false);
   }
 
+  function triggerShiftEndPreAlert(timeLabel) {
+    const msg = `🏁 Falta 1 min para o Fim do Expediente (${timeLabel}) — prepare-se para bater o ponto!`;
+    playChime('pre');
+    showPreAlertToast(msg);
+    sendDesktopNotification('🏁 Fim do Expediente em 1 minuto', `Saída programada às ${timeLabel}. Prepare-se para encerrar e bater o ponto.`, false);
+  }
+
   function triggerAlarm({ mode, pauseName, timeLabel, detail }) {
     stopAlarmLoop();
     currentRingingAlarm = { mode, pauseName, timeLabel, detail };
 
-    const isEnd = mode === 'end';
-    const title = isEnd
-      ? `Hora de TIRAR: ${pauseName}`
-      : `Hora de COLOCAR: ${pauseName}`;
+    const isShiftEnd = mode === 'shiftEnd';
+    const isEnd = mode === 'end' || isShiftEnd;
+    const title = isShiftEnd
+      ? 'Fim do Expediente — Bater Ponto!'
+      : isEnd
+        ? `Hora de TIRAR: ${pauseName}`
+        : `Hora de COLOCAR: ${pauseName}`;
 
     if (els.ringCard) els.ringCard.classList.toggle('mode-end', isEnd);
-    if (els.ringIcon) els.ringIcon.textContent = isEnd ? '✅' : '☕';
+    if (els.ringIcon) els.ringIcon.textContent = isShiftEnd ? '🏁' : (isEnd ? '✅' : '☕');
     if (els.ringTitle) els.ringTitle.textContent = title;
     if (els.ringDesc) els.ringDesc.textContent = detail;
     if (els.ringBackdrop) {
@@ -285,7 +305,7 @@
       els.ringBackdrop.setAttribute('aria-hidden', 'false');
     }
 
-    startAlarmSound(mode, false);
+    startAlarmSound(isEnd ? 'end' : 'start', false);
 
     let flashState = false;
     titleFlashInterval = setInterval(() => {
@@ -345,6 +365,14 @@
       if (endMin !== null) {
         const diff = endMin > nowMin ? endMin - nowMin : (1440 - nowMin) + endMin;
         upcoming.push({ diff, time: p.end, label: `Tirar ${p.name}` });
+      }
+    }
+
+    if (config.shiftEnd?.enabled) {
+      const shiftMin = timeToMinutes(config.shiftEnd.time);
+      if (shiftMin !== null) {
+        const diff = shiftMin > nowMin ? shiftMin - nowMin : (1440 - nowMin) + shiftMin;
+        upcoming.push({ diff, time: config.shiftEnd.time, label: 'Fim do turno' });
       }
     }
 
@@ -464,6 +492,71 @@
       card.append(head, grid);
       els.cardsContainer.append(card);
     }
+
+    // 4º card opcional: Fim do Expediente / Bater Ponto
+    const shift = config.shiftEnd || (config.shiftEnd = { enabled: false, time: '18:00' });
+    const shiftCard = document.createElement('div');
+    shiftCard.className = `pause-item-card pause-shift-card${shift.enabled ? ' enabled' : ''}`;
+
+    const shiftHead = document.createElement('div');
+    shiftHead.className = 'pause-item-head';
+
+    const shiftTitle = document.createElement('div');
+    shiftTitle.className = 'pause-item-title';
+    shiftTitle.innerHTML = '<span>🏁</span><span>Fim do Expediente</span><span class="pause-duration-chip pause-shift-chip">Bater ponto</span>';
+
+    const shiftToggleWrap = document.createElement('label');
+    shiftToggleWrap.className = 'form-check form-switch mb-0 d-flex align-items-center gap-2';
+    shiftToggleWrap.style.cursor = 'pointer';
+    const shiftToggle = document.createElement('input');
+    shiftToggle.type = 'checkbox';
+    shiftToggle.className = 'form-check-input';
+    shiftToggle.checked = shift.enabled;
+    const shiftToggleText = document.createElement('span');
+    shiftToggleText.className = 'small fw-semibold';
+    shiftToggleText.textContent = shift.enabled ? 'Alarme ativo' : 'Desativado';
+    shiftToggle.addEventListener('change', () => {
+      shift.enabled = shiftToggle.checked;
+      shiftCard.classList.toggle('enabled', shift.enabled);
+      shiftToggleText.textContent = shift.enabled ? 'Alarme ativo' : 'Desativado';
+      saveConfig();
+      updateClockAndSchedule();
+    });
+    shiftToggleWrap.append(shiftToggle, shiftToggleText);
+    shiftHead.append(shiftTitle, shiftToggleWrap);
+
+    const shiftGrid = document.createElement('div');
+    shiftGrid.className = 'pause-shift-grid';
+
+    const shiftField = document.createElement('div');
+    shiftField.className = 'pause-time-field';
+    const shiftLabel = document.createElement('label');
+    shiftLabel.textContent = 'Horário de saída';
+    const shiftInput = document.createElement('input');
+    shiftInput.type = 'time';
+    shiftInput.className = 'pause-time-input';
+    shiftInput.value = shift.time;
+    shiftInput.addEventListener('change', () => {
+      if (!isValidTime(shiftInput.value)) return;
+      shift.time = shiftInput.value;
+      if (!shift.enabled) {
+        shift.enabled = true;
+        shiftToggle.checked = true;
+        shiftCard.classList.add('enabled');
+        shiftToggleText.textContent = 'Alarme ativo';
+      }
+      saveConfig();
+      updateClockAndSchedule();
+    });
+    shiftField.append(shiftLabel, shiftInput);
+
+    const shiftHint = document.createElement('div');
+    shiftHint.className = 'pause-shift-hint';
+    shiftHint.textContent = 'Avisa na hora de encerrar o turno e bater o ponto (aparece também no Tela Ativa).';
+
+    shiftGrid.append(shiftField, shiftHint);
+    shiftCard.append(shiftHead, shiftGrid);
+    els.cardsContainer.append(shiftCard);
   }
 
   function updateClockAndSchedule() {
@@ -556,6 +649,33 @@
             pauseName: pause.name,
             timeLabel: hhmm,
             detail: `Agora são ${hhmm}. Hora de tirar ${pause.name} e voltar ao atendimento!`
+          });
+        }
+      }
+    }
+
+    // 4. Verifica alarme de Fim do Expediente / Bater Ponto
+    if (config.shiftEnd?.enabled && isValidTime(config.shiftEnd.time)) {
+      if (config.preAlertEnabled) {
+        const shiftPre = addMinutesToTime(config.shiftEnd.time, -1);
+        if (shiftPre === hhmm && now.getSeconds() <= 15) {
+          const preKey = `${dayStr}|shiftEnd|pre|${hhmm}`;
+          if (!firedKeys.has(preKey)) {
+            firedKeys.add(preKey);
+            triggerShiftEndPreAlert(config.shiftEnd.time);
+          }
+        }
+      }
+
+      if (config.shiftEnd.time === hhmm && now.getSeconds() <= 15) {
+        const key = `${dayStr}|shiftEnd|end|${hhmm}`;
+        if (!firedKeys.has(key)) {
+          firedKeys.add(key);
+          triggerAlarm({
+            mode: 'shiftEnd',
+            pauseName: 'Fim do Expediente',
+            timeLabel: hhmm,
+            detail: `Agora são ${hhmm}. Bom descanso! Não esqueça de bater o ponto na saída.`
           });
         }
       }
