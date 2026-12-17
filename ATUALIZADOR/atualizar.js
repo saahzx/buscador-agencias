@@ -16,6 +16,7 @@ function parseArgs(argv) {
     dryRun: false,
     autoYes: false,
     force: false,
+    onlyIfChanged: false,
     restore: false,
     help: false,
     htmlPaths: []
@@ -26,6 +27,7 @@ function parseArgs(argv) {
     if (token === '--simular' || token === '--dry-run') args.dryRun = true;
     else if (token === '--aplicar' || token === '--sim' || token === '-y') args.autoYes = true;
     else if (token === '--forcar' || token === '--force') args.force = true;
+    else if (token === '--somente-se-mudar' || token === '--only-if-changed') args.onlyIfChanged = true;
     else if (token === '--restaurar' || token === '--restore') args.restore = true;
     else if (token === '--ajuda' || token === '--help' || token === '-h') args.help = true;
     else if (token === '--html' && argv[i + 1]) {
@@ -47,6 +49,7 @@ Por padrão, atualiza simultaneamente BuscadorV2/index.html e buscadoragencia.ht
 Opções:
   --simular, --dry-run   Captura e compara sem alterar os arquivos HTML
   --aplicar, -y          Aplica a atualização automaticamente sem perguntar
+  --somente-se-mudar     Só altera o HTML se houver inclusão, alteração ou remoção
   --forcar, --force      Permite aplicar mesmo com aviso de queda acentuada
   --html <caminho>       Atualiza apenas o arquivo informado (pode repetir a flag)
   --restaurar            Restaura o backup automático mais recente
@@ -142,6 +145,18 @@ async function main() {
     for (const w of capture.safety.warnings) console.error(`  - ${w}`);
     console.error('\nSe tiver certeza de que a queda é legítima, rode novamente com --forcar.');
     process.exitCode = 1;
+    return;
+  }
+
+  const totalMudancas =
+    (capture.diff?.alteradas?.length || 0) +
+    (capture.diff?.novas?.length || 0) +
+    (capture.diff?.removidas?.length || 0) +
+    (capture.diff?.ambiguas?.length || 0);
+
+  if (args.onlyIfChanged && totalMudancas === 0) {
+    console.log('ℹ️ Nenhuma agência foi incluída, alterada ou removida na CPFL/RGE.');
+    console.log('Nenhum arquivo foi modificado (0 créditos gastos no Netlify).');
     return;
   }
 
