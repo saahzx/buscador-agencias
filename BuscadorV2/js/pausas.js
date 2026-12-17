@@ -74,7 +74,7 @@
 
   function getAlarmAudio() {
     if (!alarmAudio) {
-      alarmAudio = new Audio('audio/alarme.mp3');
+      alarmAudio = new Audio('audio/alarme.wav');
       alarmAudio.preload = 'auto';
       alarmAudio.addEventListener('ended', () => {
         if (testingAudio) {
@@ -189,7 +189,7 @@
         : isPre
           ? [659.25, 880.0]                // E5 -> A5 (toque curto e suave de pré-aviso)
           : [523.25, 659.25, 783.99];      // C5 -> E5 -> G5 (tom suave de pausa)
-      const peakGain = Math.max(0.02, (isPre ? 0.16 : 0.28) * vol);
+      const peakGain = Math.max(0.04, (isPre ? 0.24 : 0.44) * vol);
       const stepSec = isPre ? 0.16 : 0.19;
       const decaySec = isPre ? 0.26 : 0.34;
 
