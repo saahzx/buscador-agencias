@@ -1,7 +1,10 @@
 name: Atualizar Agências CPFL/RGE
 
-# 100% manual: so executa quando voce clicar em "Run workflow"
+# Roda automaticamente a cada 15 dias (dias 1 e 15 as 07:00 horario de Brasilia)
+# e tambem permite rodar manualmente clicando em "Run workflow"
 on:
+  schedule:
+    - cron: "0 10 1,15 * *"
   workflow_dispatch:
     inputs:
       atualizar_sem_mudancas:
