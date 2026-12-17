@@ -3,6 +3,7 @@ ATUALIZADOR/backups/
 ATUALIZADOR/relatorio-alteracoes.txt
 
 # Arquivos antigos / duplicados mantidos apenas localmente
+_ARQUIVO_ANTIGO/
 AgenciasHelper/
 buscadoragencia.html
 /*.mp3
