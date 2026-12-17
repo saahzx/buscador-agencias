@@ -2,8 +2,9 @@
 
 const http = require('http');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const {
+  ROOT_DIR,
   AgenciasData,
   resolveTargetPaths,
   getDisplayName,
@@ -16,6 +17,70 @@ const {
   listBackups,
   restoreBackup
 } = require('./coletor.js');
+
+function runGit(args) {
+  return new Promise((resolve, reject) => {
+    execFile('git', args, { cwd: ROOT_DIR, windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) {
+        const detail = (stderr || stdout || err.message || '').trim();
+        return reject(new Error(detail || `Erro ao executar git ${args[0]}`));
+      }
+      resolve({ stdout: String(stdout || ''), stderr: String(stderr || '') });
+    });
+  });
+}
+
+async function getGitPendingInfo() {
+  try {
+    const { stdout } = await runGit(['status', '--porcelain']);
+    const files = stdout
+      .split(/\r?\n/)
+      .map(line => line.trim())
+      .filter(Boolean)
+      .map(line => line.slice(2).trim());
+    return { available: true, count: files.length, files };
+  } catch {
+    return { available: false, count: 0, files: [] };
+  }
+}
+
+async function publishToGitHub() {
+  const pending = await getGitPendingInfo();
+  if (!pending.available) {
+    throw new Error('Git não disponível nesta pasta.');
+  }
+  if (pending.count === 0) {
+    return {
+      skipped: true,
+      message: 'Tudo já está sincronizado com o GitHub — nada enviado (0 créditos gastos no Netlify).'
+    };
+  }
+
+  const now = new Date();
+  const dd = String(now.getDate()).padStart(2, '0');
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const yyyy = now.getFullYear();
+  const hh = String(now.getHours()).padStart(2, '0');
+  const mi = String(now.getMinutes()).padStart(2, '0');
+  const msg = `Atualizacao pelo painel local (${dd}/${mm}/${yyyy} ${hh}:${mi})`;
+
+  await runGit(['add', '-A']);
+  await runGit(['commit', '-m', msg]);
+
+  try {
+    await runGit(['pull', '--rebase', 'origin', 'main']);
+  } catch (err) {
+    try { await runGit(['rebase', '--abort']); } catch {}
+    throw new Error('Houve uma atualização recente no GitHub que conflitou com a versão local. Tente clicar em "1. Capturar Sites Oficiais" e "2. Aplicar" antes de publicar novamente. Detalhe: ' + err.message);
+  }
+
+  await runGit(['push', 'origin', 'main']);
+  return {
+    skipped: false,
+    filesCount: pending.count,
+    message: `🚀 Publicado no GitHub com sucesso (${pending.count} ${pending.count === 1 ? 'arquivo' : 'arquivos'})! O Netlify atualiza o site online automaticamente em ~15 segundos.`
+  };
+}
 
 function parseArgs(argv) {
   const args = {
@@ -222,6 +287,7 @@ function renderPanelHtml() {
     button:disabled { opacity: 0.48; cursor: not-allowed; }
     .btn-primary { background: linear-gradient(135deg, #0284c7, #38bdf8); color: #020617; }
     .btn-success { background: linear-gradient(135deg, #16a34a, #4ade80); color: #052e16; }
+    .btn-publish { background: linear-gradient(135deg, #9333ea, #6366f1); color: #ffffff; }
     .btn-secondary { background: #1e293b; color: #e2e8f0; border-color: var(--border); }
     .btn-danger { background: rgba(251, 113, 133, 0.16); color: #fda4af; border-color: rgba(251, 113, 133, 0.35); }
     .btn-small { padding: 6px 11px; font-size: 0.82rem; border-radius: 8px; }
@@ -478,6 +544,7 @@ function renderPanelHtml() {
       <div class="actions">
         <button id="btnCapturar" class="btn-primary">🌐 1. Capturar Sites Oficiais</button>
         <button id="btnAplicar" class="btn-success" disabled>⚡ 2. Aplicar nos Sites</button>
+        <button id="btnPublicar" class="btn-publish" disabled>🚀 3. Publicar no Site (GitHub)</button>
         <button id="btnEncerrar" class="btn-danger">✖ Encerrar Atualizador</button>
       </div>
 
@@ -615,6 +682,7 @@ function renderPanelHtml() {
       statPIR: document.getElementById('statPIR'),
       btnCapturar: document.getElementById('btnCapturar'),
       btnAplicar: document.getElementById('btnAplicar'),
+      btnPublicar: document.getElementById('btnPublicar'),
       btnEncerrar: document.getElementById('btnEncerrar'),
       btnCopiar: document.getElementById('btnCopiar'),
       forceBox: document.getElementById('forceBox'),
@@ -684,6 +752,25 @@ function renderPanelHtml() {
       els.statPIR.textContent = info.byCompany.PIR ?? 0;
       renderBackups(data.backups || []);
       renderManualOverrides(data.manualOverrides || { travadas: [], adicionadas: [] });
+      updatePublishButton(data.gitPending);
+    }
+
+    function updatePublishButton(gitPending) {
+      if (!els.btnPublicar) return;
+      if (!gitPending || !gitPending.available) {
+        els.btnPublicar.disabled = true;
+        els.btnPublicar.textContent = '🚀 3. Publicar no Site (Git indisponível)';
+        return;
+      }
+      if (gitPending.count > 0) {
+        els.btnPublicar.disabled = false;
+        els.btnPublicar.textContent = '🚀 3. Publicar no Site (' + gitPending.count + (gitPending.count === 1 ? ' alteração)' : ' alterações)');
+        els.btnPublicar.title = 'Arquivos prontos para enviar: ' + (gitPending.files || []).join(', ');
+      } else {
+        els.btnPublicar.disabled = true;
+        els.btnPublicar.textContent = '✅ Site já publicado (sem alterações)';
+        els.btnPublicar.title = 'Nenhuma alteração local pendente para enviar ao GitHub.';
+      }
     }
 
     let currentOverrides = { travadas: [], adicionadas: [] };
@@ -914,6 +1001,25 @@ function renderPanelHtml() {
       }
     });
 
+    els.btnPublicar.addEventListener('click', async () => {
+      if (!confirm('Deseja enviar as alterações para o GitHub e publicar no site online agora?')) return;
+      els.btnPublicar.disabled = true;
+      els.btnCapturar.disabled = true;
+      els.btnAplicar.disabled = true;
+      setBanner('info', '🚀 Enviando alterações para o GitHub... aguarde alguns segundos.');
+      try {
+        const data = await api('/api/publicar', { method: 'POST', body: '{}' });
+        renderStatus(data.status);
+        setBanner(data.result.skipped ? 'info' : 'success', data.result.message);
+      } catch (err) {
+        setBanner('error', 'Erro ao publicar no GitHub: ' + err.message);
+        await loadStatus();
+      } finally {
+        els.btnCapturar.disabled = false;
+        updateApplyButtonState();
+      }
+    });
+
     els.btnCopiar.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(els.reportBox.value);
@@ -1047,7 +1153,7 @@ function renderPanelHtml() {
         });
         renderStatus(data.status);
         els.manualFormBox.classList.remove('show');
-        setBanner('success', '🔒 Regra salva em ATUALIZADOR/correcoes-manuais.json e aplicada nos sites! (Lembre de enviar ao GitHub com Enviar-para-GitHub.bat quando quiser publicar.)');
+        setBanner('success', '🔒 Regra salva em ATUALIZADOR/correcoes-manuais.json e aplicada no site local! Agora clique em "🚀 3. Publicar no Site" lá em cima para colocar no ar.');
       } catch (err) {
         setBanner('error', 'Erro ao salvar correção manual: ' + err.message);
       } finally {
@@ -1105,8 +1211,9 @@ function startServer(options = {}) {
   let shuttingDown = false;
   const sseClients = new Set();
 
-  function buildStatusPayload() {
+  async function buildStatusPayload() {
     const { primary, targets } = readTargetsInfo(targetPaths);
+    const gitPending = await getGitPendingInfo();
     return {
       currentInfo: {
         htmlPath: primary.htmlPath,
@@ -1119,6 +1226,7 @@ function startServer(options = {}) {
       targets,
       backups: listBackups(targetPaths),
       manualOverrides: loadManualOverrides(),
+      gitPending,
       hasCapture: Boolean(latestCapture)
     };
   }
@@ -1198,7 +1306,7 @@ function startServer(options = {}) {
       }
 
       if (req.method === 'GET' && url.pathname === '/api/status') {
-        return sendJson(res, 200, buildStatusPayload());
+        return sendJson(res, 200, await buildStatusPayload());
       }
 
       if (req.method === 'GET' && url.pathname === '/api/agencias') {
@@ -1266,7 +1374,7 @@ function startServer(options = {}) {
           return sendJson(res, 200, {
             saved,
             applied,
-            status: buildStatusPayload()
+            status: await buildStatusPayload()
           });
         } finally {
           activeOperations -= 1;
@@ -1288,7 +1396,7 @@ function startServer(options = {}) {
           const saved = saveManualOverrides(overrides);
           return sendJson(res, 200, {
             saved,
-            status: buildStatusPayload()
+            status: await buildStatusPayload()
           });
         } finally {
           activeOperations -= 1;
@@ -1341,7 +1449,7 @@ function startServer(options = {}) {
           });
           return sendJson(res, 200, {
             applied,
-            status: buildStatusPayload()
+            status: await buildStatusPayload()
           });
         } finally {
           activeOperations -= 1;
@@ -1358,7 +1466,22 @@ function startServer(options = {}) {
           const restored = restoreBackup(body.name, explicit);
           return sendJson(res, 200, {
             restored,
-            status: buildStatusPayload()
+            status: await buildStatusPayload()
+          });
+        } finally {
+          activeOperations -= 1;
+          if (sseClients.size === 0 && !shuttingDown) scheduleAutoShutdown();
+        }
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/publicar') {
+        activeOperations += 1;
+        cancelAutoShutdown();
+        try {
+          const result = await publishToGitHub();
+          return sendJson(res, 200, {
+            result,
+            status: await buildStatusPayload()
           });
         } finally {
           activeOperations -= 1;
