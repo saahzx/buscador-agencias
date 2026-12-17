@@ -1,0 +1,5 @@
+{
+  "_instrucoes": "Regras aplicadas automaticamente por cima da lista oficial da CPFL/RGE em toda atualizacao (no PC e no GitHub). 'travadas' corrige e trava agencias existentes; 'adicionadas' inclui agencias novas que ainda nao estao no site oficial.",
+  "travadas": [],
+  "adicionadas": []
+}

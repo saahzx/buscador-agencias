@@ -11,6 +11,7 @@ const DEFAULT_HTML_TARGETS = [V2_HTML_PATH, ORIGINAL_HTML_PATH];
 const DEFAULT_HTML_PATH = ORIGINAL_HTML_PATH;
 const BACKUPS_DIR = path.join(__dirname, 'backups');
 const REPORT_PATH = path.join(__dirname, 'relatorio-alteracoes.txt');
+const MANUAL_OVERRIDES_PATH = path.join(__dirname, 'correcoes-manuais.json');
 const MAX_BACKUPS = 20;
 const MIN_TOTAL_AGENCIAS = 400;
 const REQUEST_TIMEOUT_MS = 25000;
@@ -259,6 +260,240 @@ function evaluateSafety(currentInfo, sourcesResult, allNewRecords) {
   };
 }
 
+function cleanText(value) {
+  return String(value ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function comparableText(value) {
+  return AgenciasData.normalize(cleanText(value)).replace(/[^a-z0-9]/g, '');
+}
+
+function defaultManualOverrides() {
+  return {
+    _instrucoes: "Regras aplicadas automaticamente por cima da lista oficial da CPFL/RGE em toda atualizacao (no PC e no GitHub). 'travadas' corrige e trava agencias existentes; 'adicionadas' inclui agencias novas que ainda nao estao no site oficial.",
+    travadas: [],
+    adicionadas: []
+  };
+}
+
+function sanitizeManualOverrides(raw) {
+  const base = defaultManualOverrides();
+  if (!raw || typeof raw !== 'object') return base;
+
+  const validCompanies = new Set(Object.keys(AgenciasData.companies));
+  const normalizeCompany = v => {
+    const code = cleanText(v).toUpperCase();
+    return validCompanies.has(code) ? code : '';
+  };
+
+  if (Array.isArray(raw.travadas)) {
+    base.travadas = raw.travadas
+      .filter(item => item && typeof item === 'object')
+      .map((item, idx) => {
+        const empresa = normalizeCompany(item.empresa);
+        const cidade = cleanText(item.cidade);
+        const rawCampos = (item.campos && typeof item.campos === 'object') ? item.campos : {};
+        const campos = {};
+        for (const key of ['tipo', 'unidade', 'endereco', 'bairro', 'uf', 'cep', 'horario']) {
+          const val = cleanText(rawCampos[key]);
+          if (val) campos[key] = key === 'uf' ? val.toUpperCase() : val;
+        }
+        return {
+          id: cleanText(item.id) || `lock-${Date.now()}-${idx}`,
+          empresa,
+          cidade,
+          bairroAlvo: cleanText(item.bairroAlvo),
+          unidadeAlvo: cleanText(item.unidadeAlvo),
+          motivo: cleanText(item.motivo),
+          campos
+        };
+      })
+      .filter(item => item.empresa && item.cidade && Object.keys(item.campos).length > 0);
+  }
+
+  if (Array.isArray(raw.adicionadas)) {
+    base.adicionadas = raw.adicionadas
+      .filter(item => item && typeof item === 'object')
+      .map((item, idx) => ({
+        id: cleanText(item.id) || `add-${Date.now()}-${idx}`,
+        empresa: normalizeCompany(item.empresa),
+        cidade: cleanText(item.cidade),
+        tipo: cleanText(item.tipo) || 'Rede Fácil',
+        unidade: cleanText(item.unidade),
+        endereco: cleanText(item.endereco),
+        bairro: cleanText(item.bairro),
+        uf: cleanText(item.uf).toUpperCase(),
+        cep: cleanText(item.cep),
+        horario: cleanText(item.horario),
+        motivo: cleanText(item.motivo)
+      }))
+      .filter(item => item.empresa && item.cidade && item.tipo && item.endereco && item.horario);
+  }
+
+  return base;
+}
+
+function loadManualOverrides(filePath = MANUAL_OVERRIDES_PATH) {
+  if (!fs.existsSync(filePath)) return defaultManualOverrides();
+  try {
+    const raw = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    return sanitizeManualOverrides(raw);
+  } catch (err) {
+    throw new Error(`Erro ao ler ${path.basename(filePath)}: ${err.message}`);
+  }
+}
+
+function saveManualOverrides(data, filePath = MANUAL_OVERRIDES_PATH) {
+  const sanitized = sanitizeManualOverrides(data);
+  writeFileAtomic(filePath, `${JSON.stringify(sanitized, null, 2)}\n`);
+  return sanitized;
+}
+
+function applyManualOverrides(records, overridesInput) {
+  const overrides = overridesInput ? sanitizeManualOverrides(overridesInput) : loadManualOverrides();
+  const list = records.map(r => ({ ...r }));
+  const appliedLocks = [];
+  const addedItems = [];
+  const skippedDuplicates = [];
+  const warnings = [];
+
+  for (const lock of overrides.travadas) {
+    const normCity = comparableText(lock.cidade);
+    const normBairro = comparableText(lock.bairroAlvo);
+    const normUnidade = comparableText(lock.unidadeAlvo);
+
+    let matches = list.filter(r => r.empresa === lock.empresa && comparableText(r.cidade) === normCity);
+
+    if (matches.length > 1 && normUnidade) {
+      const byUnit = matches.filter(r => comparableText(r.unidade) === normUnidade);
+      if (byUnit.length) matches = byUnit;
+    }
+    if (matches.length > 1 && normBairro) {
+      const byBairro = matches.filter(r => comparableText(r.bairro) === normBairro);
+      if (byBairro.length) matches = byBairro;
+    }
+
+    if (matches.length === 1) {
+      const target = matches[0];
+      for (const [key, val] of Object.entries(lock.campos)) {
+        target[key] = val;
+      }
+      target.titulo = [target.cidade, target.bairro].filter(Boolean).join(' – ');
+      appliedLocks.push({ id: lock.id, empresa: lock.empresa, cidade: target.cidade, titulo: target.titulo, motivo: lock.motivo });
+    } else if (matches.length === 0) {
+      // Se a agência travada sumiu do site oficial mas tem todos os campos obrigatórios, mantém ela viva
+      const c = lock.campos;
+      if (c.tipo && c.endereco && c.horario) {
+        const recovered = {
+          empresa: lock.empresa,
+          legacy: false,
+          cidade: lock.cidade,
+          tipo: c.tipo,
+          unidade: c.unidade || lock.unidadeAlvo || '',
+          endereco: c.endereco,
+          bairro: c.bairro || lock.bairroAlvo || '',
+          uf: c.uf || (lock.empresa === 'RGE' ? 'RS' : 'SP'),
+          cep: c.cep || '',
+          horario: c.horario
+        };
+        recovered.titulo = [recovered.cidade, recovered.bairro].filter(Boolean).join(' – ');
+        list.push(recovered);
+        appliedLocks.push({ id: lock.id, empresa: lock.empresa, cidade: recovered.cidade, titulo: recovered.titulo, motivo: lock.motivo, recovered: true });
+      } else {
+        warnings.push(`Trava [${lock.empresa}] ${lock.cidade} não encontrada na lista oficial.`);
+      }
+    } else {
+      warnings.push(`Trava [${lock.empresa}] ${lock.cidade} encontrou ${matches.length} agências — informe unidade ou bairro para desempatar.`);
+    }
+  }
+
+  for (const add of overrides.adicionadas) {
+    const normCity = comparableText(add.cidade);
+    const normAddr = comparableText(add.endereco);
+    const normUnit = comparableText(add.unidade);
+
+    const alreadyExists = list.some(r =>
+      r.empresa === add.empresa &&
+      comparableText(r.cidade) === normCity &&
+      (comparableText(r.endereco) === normAddr || (normUnit && comparableText(r.unidade) === normUnit))
+    );
+
+    if (alreadyExists) {
+      skippedDuplicates.push({ id: add.id, empresa: add.empresa, cidade: add.cidade, endereco: add.endereco });
+      continue;
+    }
+
+    const uf = add.uf || (add.empresa === 'RGE' ? 'RS' : 'SP');
+    const newRecord = {
+      empresa: add.empresa,
+      legacy: false,
+      cidade: add.cidade,
+      tipo: add.tipo,
+      unidade: add.unidade,
+      endereco: add.endereco,
+      bairro: add.bairro,
+      uf,
+      cep: add.cep,
+      horario: add.horario,
+      titulo: [add.cidade, add.bairro].filter(Boolean).join(' – ')
+    };
+    list.push(newRecord);
+    addedItems.push({ id: add.id, empresa: add.empresa, cidade: add.cidade, titulo: newRecord.titulo, motivo: add.motivo });
+  }
+
+  return {
+    records: list,
+    summary: {
+      totalConfiguredLocks: overrides.travadas.length,
+      totalConfiguredAdds: overrides.adicionadas.length,
+      appliedLocks,
+      addedItems,
+      skippedDuplicates,
+      warnings
+    }
+  };
+}
+
+function applyManualOverridesToTargets(targetInput, overridesInput) {
+  const targetPaths = resolveTargetPaths(targetInput);
+  const { primary } = readTargetsInfo(targetPaths);
+  const manualResult = applyManualOverrides(primary.records, overridesInput);
+  const dateBR = formatDateBR();
+
+  const prepared = targetPaths.map(targetPath => {
+    const currentHtml = fs.readFileSync(targetPath, 'utf8');
+    const updatedHtml = AgenciasData.updateHTML(currentHtml, manualResult.records, dateBR);
+    const verifyRecords = AgenciasData.parse(AgenciasData.extractHTML(updatedHtml));
+    if (verifyRecords.length !== manualResult.records.length) {
+      throw new Error(`Validação pós-geração falhou em ${getDisplayName(targetPath)}.`);
+    }
+    return {
+      htmlPath: targetPath,
+      displayName: getDisplayName(targetPath),
+      updatedHtml,
+      totalWritten: verifyRecords.length
+    };
+  });
+
+  const updatedFiles = prepared.map(item => {
+    const backup = createBackup(item.htmlPath);
+    writeFileAtomic(item.htmlPath, item.updatedHtml);
+    return {
+      htmlPath: item.htmlPath,
+      displayName: item.displayName,
+      backup,
+      totalWritten: item.totalWritten
+    };
+  });
+
+  return {
+    updatedFiles,
+    dateBR,
+    totalWritten: updatedFiles[0].totalWritten,
+    manualSummary: manualResult.summary
+  };
+}
+
 async function captureAndCompare(options = {}) {
   const targetInput = options.htmlPaths || options.htmlPath;
   const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
@@ -300,9 +535,11 @@ async function captureAndCompare(options = {}) {
     }
   }
 
-  const safety = evaluateSafety(currentInfo, sourcesResult, allNewRecords);
-  const diff = AgenciasData.compare(currentInfo.records, allNewRecords);
-  const reportText = buildFullReport(currentInfo, targets, sourcesResult, diff, safety);
+  const manualResult = applyManualOverrides(allNewRecords);
+  const finalRecords = manualResult.records;
+  const safety = evaluateSafety(currentInfo, sourcesResult, finalRecords);
+  const diff = AgenciasData.compare(currentInfo.records, finalRecords);
+  const reportText = buildFullReport(currentInfo, targets, sourcesResult, diff, safety, manualResult.summary);
 
   return {
     capturedAt: new Date().toISOString(),
@@ -317,16 +554,17 @@ async function captureAndCompare(options = {}) {
     },
     targets,
     sources: sourcesResult,
-    records: allNewRecords,
-    totalNew: allNewRecords.length,
-    byCompanyNew: countByCompany(allNewRecords),
+    records: finalRecords,
+    totalNew: finalRecords.length,
+    byCompanyNew: countByCompany(finalRecords),
+    manualSummary: manualResult.summary,
     safety,
     diff,
     reportText
   };
 }
 
-function buildFullReport(currentInfo, targets, sourcesResult, diff, safety) {
+function buildFullReport(currentInfo, targets, sourcesResult, diff, safety, manualSummary) {
   const targetsSummary = targets
     .map(t => `${t.displayName} (${t.total} agências, rodapé ${t.lastUpdatedDate})`)
     .join(' | ');
@@ -344,6 +582,20 @@ function buildFullReport(currentInfo, targets, sourcesResult, diff, safety) {
     }),
     ''
   ];
+
+  if (manualSummary && (manualSummary.appliedLocks.length || manualSummary.addedItems.length || manualSummary.warnings.length)) {
+    header.push('CORREÇÕES MANUAIS APLICADAS (PRIORIDADE SOBRE O SITE OFICIAL):');
+    for (const item of manualSummary.appliedLocks) {
+      header.push(`- [TRAVADA] [${item.empresa}] ${item.titulo}${item.motivo ? ` (${item.motivo})` : ''}`);
+    }
+    for (const item of manualSummary.addedItems) {
+      header.push(`- [ADICIONADA] [${item.empresa}] ${item.titulo}${item.motivo ? ` (${item.motivo})` : ''}`);
+    }
+    for (const warn of manualSummary.warnings) {
+      header.push(`- [AVISO] ${warn}`);
+    }
+    header.push('');
+  }
 
   if (!safety.safe) {
     header.push('AVISOS DE SEGURANÇA:');
@@ -516,6 +768,7 @@ module.exports = {
   DEFAULT_HTML_PATH,
   BACKUPS_DIR,
   REPORT_PATH,
+  MANUAL_OVERRIDES_PATH,
   SOURCES,
   AgenciasData,
   formatDateBR,
@@ -523,6 +776,10 @@ module.exports = {
   resolveTargetPaths,
   readCurrentHtmlInfo,
   readTargetsInfo,
+  loadManualOverrides,
+  saveManualOverrides,
+  applyManualOverrides,
+  applyManualOverridesToTargets,
   captureAndCompare,
   applyCaptureToHtml,
   listBackups,

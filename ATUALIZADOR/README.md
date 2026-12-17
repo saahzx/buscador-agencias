@@ -39,4 +39,13 @@ node ATUALIZADOR/atualizar.js --restaurar
 - Descobre automaticamente a URL atualizada do arquivo `.txt` JSON em cada página (mesmo quando a CPFL muda o mês ou o nome do arquivo).
 - Usa o mesmo núcleo de dados (`data-core.js`) embutido no `buscadoragencia.html`.
 - Bloqueia a gravação caso alguma distribuidora falhe ou haja queda brusca suspeita (>10% no total ou >30% em uma distribuidora).
-- Cria backup automático em `ATUALIZADOR/backups/` (mantém os 15 mais recentes) e salva o último relatório em `ATUALIZADOR/relatorio-alteracoes.txt`.
+- Cria backup automático em `ATUALIZADOR/backups/` (mantém os 20 mais recentes) e salva o último relatório em `ATUALIZADOR/relatorio-alteracoes.txt`.
+
+## Correções Manuais (Travadas & Agências Novas)
+
+O arquivo **`ATUALIZADOR/correcoes-manuais.json`** tem prioridade sobre o site oficial da CPFL/RGE — tanto no atualizador local (`Atualizar-Agencias.bat`) quanto no robô do GitHub (dias 1 e 15):
+
+- **Travadas (`travadas`):** corrige e trava uma agência existente (ex.: quando Mirassol muda de endereço mas o site da CPFL continua mostrando o antigo). O atualizador sempre mantém o seu endereço travado.
+- **Adicionadas (`adicionadas`):** inclui uma agência nova que ainda não entrou no site oficial (e evita duplicar se um dia passar a constar oficialmente).
+
+Você pode gerenciar tudo pelo painel visual do `Atualizar-Agencias.bat` (sem precisar editar JSON na mão) ou editar `ATUALIZADOR/correcoes-manuais.json` diretamente no GitHub.

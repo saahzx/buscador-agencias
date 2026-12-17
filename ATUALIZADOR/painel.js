@@ -4,9 +4,13 @@ const http = require('http');
 const path = require('path');
 const { spawn } = require('child_process');
 const {
+  AgenciasData,
   resolveTargetPaths,
   getDisplayName,
   readTargetsInfo,
+  loadManualOverrides,
+  saveManualOverrides,
+  applyManualOverridesToTargets,
   captureAndCompare,
   applyCaptureToHtml,
   listBackups,
@@ -336,6 +340,117 @@ function renderPanelHtml() {
       align-items: center;
       gap: 10px;
     }
+    .manual-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 10px;
+    }
+    .manual-form-box {
+      display: none;
+      margin-top: 14px;
+      padding: 16px;
+      border-radius: 14px;
+      background: rgba(2, 6, 23, 0.58);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+    }
+    .manual-form-box.show { display: block; }
+    .manual-search-wrap {
+      margin-bottom: 12px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+    }
+    .manual-search-results {
+      display: grid;
+      gap: 6px;
+      margin-top: 8px;
+      max-height: 210px;
+      overflow-y: auto;
+    }
+    .manual-pick-btn {
+      width: 100%;
+      text-align: left;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.22);
+      background: var(--surface-2);
+      color: var(--text);
+      cursor: pointer;
+      font-size: 0.85rem;
+    }
+    .manual-pick-btn:hover {
+      border-color: var(--primary);
+      background: rgba(56, 189, 248, 0.12);
+    }
+    .manual-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px;
+    }
+    .manual-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .manual-field.full {
+      grid-column: 1 / -1;
+    }
+    .manual-field label {
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .manual-input {
+      width: 100%;
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: #0b1220;
+      color: #f8fafc;
+      font-size: 0.88rem;
+      font-family: inherit;
+    }
+    .manual-input:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+    .manual-list {
+      display: grid;
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .manual-item {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 11px 13px;
+      font-size: 0.86rem;
+    }
+    .manual-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.73rem;
+      font-weight: 800;
+      margin-right: 6px;
+    }
+    .manual-badge.lock {
+      background: var(--warning-soft);
+      color: #fde68a;
+      border: 1px solid rgba(250, 204, 21, 0.35);
+    }
+    .manual-badge.add {
+      background: var(--success-soft);
+      color: #86efac;
+      border: 1px solid rgba(74, 222, 128, 0.35);
+    }
   </style>
 </head>
 <body>
@@ -381,6 +496,96 @@ function renderPanelHtml() {
 
     <section class="card">
       <div class="section-head">
+        <h2>🔒 Correções Manuais (Travadas &amp; Agências Novas)</h2>
+        <span class="muted" style="font-size:0.84rem;">Sempre têm prioridade sobre o site da CPFL/RGE — o atualizador (PC e GitHub) nunca apaga.</span>
+      </div>
+
+      <div class="manual-actions">
+        <button type="button" id="btnOpenLockForm" class="btn-secondary btn-small">🔒 Corrigir / Travar agência existente</button>
+        <button type="button" id="btnOpenAddForm" class="btn-secondary btn-small">➕ Adicionar agência nova</button>
+      </div>
+
+      <div id="manualFormBox" class="manual-form-box">
+        <div class="section-head" style="margin-bottom:10px;">
+          <strong id="manualFormTitle" style="color:#f8fafc;">Nova correção manual</strong>
+          <button type="button" id="btnCloseManualForm" class="btn-secondary btn-small">Fechar</button>
+        </div>
+
+        <div id="manualSearchWrap" class="manual-search-wrap">
+          <div class="manual-field">
+            <label for="manualSearchInput">1. Pesquise a agência que deseja corrigir/travar (ex.: Mirassol)</label>
+            <input type="search" id="manualSearchInput" class="manual-input" placeholder="Digite o nome da cidade ou bairro...">
+          </div>
+          <div id="manualSearchResults" class="manual-search-results"></div>
+        </div>
+
+        <form id="manualForm">
+          <input type="hidden" id="mfKind" value="travada">
+          <input type="hidden" id="mfId" value="">
+          <input type="hidden" id="mfBairroAlvo" value="">
+          <input type="hidden" id="mfUnidadeAlvo" value="">
+
+          <div class="manual-grid">
+            <div class="manual-field">
+              <label for="mfEmpresa">Distribuidora *</label>
+              <select id="mfEmpresa" class="manual-input" required>
+                <option value="PTA">PTA — CPFL Paulista</option>
+                <option value="RGE">RGE — Rio Grande Energia</option>
+                <option value="STA">STA — CPFL Santa Cruz</option>
+                <option value="PIR">PIR — CPFL Piratininga</option>
+              </select>
+            </div>
+            <div class="manual-field">
+              <label for="mfCidade">Cidade *</label>
+              <input type="text" id="mfCidade" class="manual-input" required placeholder="Ex.: Mirassol">
+            </div>
+            <div class="manual-field">
+              <label for="mfUf">UF *</label>
+              <input type="text" id="mfUf" class="manual-input" maxlength="2" required placeholder="SP ou RS">
+            </div>
+            <div class="manual-field">
+              <label for="mfTipo">Tipo *</label>
+              <input type="text" id="mfTipo" class="manual-input" required placeholder="Rede Fácil ou Agência CPFL / RGE">
+            </div>
+            <div class="manual-field">
+              <label for="mfUnidade">Unidade / Estabelecimento</label>
+              <input type="text" id="mfUnidade" class="manual-input" placeholder="Nome da loja / unidade">
+            </div>
+            <div class="manual-field">
+              <label for="mfBairro">Bairro</label>
+              <input type="text" id="mfBairro" class="manual-input" placeholder="Ex.: Centro">
+            </div>
+            <div class="manual-field full">
+              <label for="mfEndereco">Endereço *</label>
+              <input type="text" id="mfEndereco" class="manual-input" required placeholder="Ex.: Rua Nova, 123">
+            </div>
+            <div class="manual-field">
+              <label for="mfCep">CEP</label>
+              <input type="text" id="mfCep" class="manual-input" placeholder="Ex.: 15130-000">
+            </div>
+            <div class="manual-field">
+              <label for="mfHorario">Horário de atendimento *</label>
+              <input type="text" id="mfHorario" class="manual-input" required placeholder="Ex.: Segunda à Sexta das 08h às 16h">
+            </div>
+            <div class="manual-field full">
+              <label for="mfMotivo">Observação / Motivo (opcional)</label>
+              <input type="text" id="mfMotivo" class="manual-input" placeholder="Ex.: Comunicado interno — endereço desatualizado no site da CPFL">
+            </div>
+          </div>
+
+          <div class="actions" style="margin-top:14px;">
+            <button type="submit" id="btnSaveManual" class="btn-success btn-small">💾 Salvar e aplicar nos sites agora</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="manualList" class="manual-list">
+        <div class="muted" style="font-size:0.86rem;">Nenhuma correção manual cadastrada ainda.</div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="section-head">
         <h2>Relatório de comparação</h2>
         <button id="btnCopiar" class="btn-secondary btn-small" disabled>📋 Copiar Relatório</button>
       </div>
@@ -419,7 +624,32 @@ function renderPanelHtml() {
       sourcesGrid: document.getElementById('sourcesGrid'),
       diffSummary: document.getElementById('diffSummary'),
       reportBox: document.getElementById('reportBox'),
-      backupList: document.getElementById('backupList')
+      backupList: document.getElementById('backupList'),
+      btnOpenLockForm: document.getElementById('btnOpenLockForm'),
+      btnOpenAddForm: document.getElementById('btnOpenAddForm'),
+      btnCloseManualForm: document.getElementById('btnCloseManualForm'),
+      manualFormBox: document.getElementById('manualFormBox'),
+      manualFormTitle: document.getElementById('manualFormTitle'),
+      manualSearchWrap: document.getElementById('manualSearchWrap'),
+      manualSearchInput: document.getElementById('manualSearchInput'),
+      manualSearchResults: document.getElementById('manualSearchResults'),
+      manualForm: document.getElementById('manualForm'),
+      btnSaveManual: document.getElementById('btnSaveManual'),
+      manualList: document.getElementById('manualList'),
+      mfKind: document.getElementById('mfKind'),
+      mfId: document.getElementById('mfId'),
+      mfBairroAlvo: document.getElementById('mfBairroAlvo'),
+      mfUnidadeAlvo: document.getElementById('mfUnidadeAlvo'),
+      mfEmpresa: document.getElementById('mfEmpresa'),
+      mfCidade: document.getElementById('mfCidade'),
+      mfUf: document.getElementById('mfUf'),
+      mfTipo: document.getElementById('mfTipo'),
+      mfUnidade: document.getElementById('mfUnidade'),
+      mfBairro: document.getElementById('mfBairro'),
+      mfEndereco: document.getElementById('mfEndereco'),
+      mfCep: document.getElementById('mfCep'),
+      mfHorario: document.getElementById('mfHorario'),
+      mfMotivo: document.getElementById('mfMotivo')
     };
 
     let lastCapture = null;
@@ -453,6 +683,97 @@ function renderPanelHtml() {
       els.statSTA.textContent = info.byCompany.STA ?? 0;
       els.statPIR.textContent = info.byCompany.PIR ?? 0;
       renderBackups(data.backups || []);
+      renderManualOverrides(data.manualOverrides || { travadas: [], adicionadas: [] });
+    }
+
+    let currentOverrides = { travadas: [], adicionadas: [] };
+
+    function renderManualOverrides(overrides) {
+      currentOverrides = overrides || { travadas: [], adicionadas: [] };
+      const travadas = currentOverrides.travadas || [];
+      const adicionadas = currentOverrides.adicionadas || [];
+      if (!travadas.length && !adicionadas.length) {
+        els.manualList.innerHTML = '<div class="muted" style="font-size:0.86rem;">Nenhuma correção manual cadastrada ainda. Use os botões acima quando precisar travar um endereço (ex.: Mirassol) ou adicionar uma agência nova.</div>';
+        return;
+      }
+      const rows = [];
+      for (const item of travadas) {
+        const c = item.campos || {};
+        rows.push(
+          '<div class="manual-item">' +
+            '<div>' +
+              '<span class="manual-badge lock">🔒 TRAVADA</span>' +
+              '<strong>[' + escapeHtml(item.empresa) + '] ' + escapeHtml(item.cidade) + (c.bairro ? ' – ' + escapeHtml(c.bairro) : '') + '</strong>' +
+              '<div class="muted" style="margin-top:3px;">' + escapeHtml(c.endereco || '') + (c.horario ? ' • ' + escapeHtml(c.horario) : '') + '</div>' +
+              (item.motivo ? '<div class="muted" style="font-size:0.78rem;margin-top:2px;">Obs.: ' + escapeHtml(item.motivo) + '</div>' : '') +
+            '</div>' +
+            '<div style="display:flex;gap:6px;">' +
+              '<button type="button" class="btn-secondary btn-small" data-edit-manual="travada:' + escapeHtml(item.id) + '">✏️ Editar</button>' +
+              '<button type="button" class="btn-secondary btn-small" data-del-manual="travada:' + escapeHtml(item.id) + '">🔓 Destravar</button>' +
+            '</div>' +
+          '</div>'
+        );
+      }
+      for (const item of adicionadas) {
+        rows.push(
+          '<div class="manual-item">' +
+            '<div>' +
+              '<span class="manual-badge add">➕ NOVA</span>' +
+              '<strong>[' + escapeHtml(item.empresa) + '] ' + escapeHtml(item.cidade) + (item.bairro ? ' – ' + escapeHtml(item.bairro) : '') + '</strong>' +
+              '<div class="muted" style="margin-top:3px;">' + escapeHtml(item.endereco || '') + (item.horario ? ' • ' + escapeHtml(item.horario) : '') + '</div>' +
+              (item.motivo ? '<div class="muted" style="font-size:0.78rem;margin-top:2px;">Obs.: ' + escapeHtml(item.motivo) + '</div>' : '') +
+            '</div>' +
+            '<div style="display:flex;gap:6px;">' +
+              '<button type="button" class="btn-secondary btn-small" data-edit-manual="adicionada:' + escapeHtml(item.id) + '">✏️ Editar</button>' +
+              '<button type="button" class="btn-secondary btn-small" data-del-manual="adicionada:' + escapeHtml(item.id) + '">🗑️ Remover</button>' +
+            '</div>' +
+          '</div>'
+        );
+      }
+      els.manualList.innerHTML = rows.join('');
+    }
+
+    function openManualForm(kind, preset) {
+      els.manualForm.reset();
+      els.mfKind.value = kind;
+      els.mfId.value = preset?.id || '';
+      els.mfBairroAlvo.value = preset?.bairroAlvo || '';
+      els.mfUnidadeAlvo.value = preset?.unidadeAlvo || '';
+      els.manualSearchInput.value = '';
+      els.manualSearchResults.innerHTML = '';
+
+      if (kind === 'travada') {
+        els.manualFormTitle.textContent = preset?.id ? '✏️ Editar agência travada' : '🔒 Corrigir / Travar agência existente';
+        els.manualSearchWrap.style.display = preset?.id ? 'none' : 'block';
+      } else {
+        els.manualFormTitle.textContent = preset?.id ? '✏️ Editar agência adicionada' : '➕ Adicionar agência nova';
+        els.manualSearchWrap.style.display = 'none';
+      }
+
+      if (preset) {
+        const c = preset.campos || preset;
+        els.mfEmpresa.value = preset.empresa || 'PTA';
+        els.mfCidade.value = preset.cidade || '';
+        els.mfUf.value = c.uf || (preset.empresa === 'RGE' ? 'RS' : 'SP');
+        els.mfTipo.value = c.tipo || 'Rede Fácil';
+        els.mfUnidade.value = c.unidade || '';
+        els.mfBairro.value = c.bairro || '';
+        els.mfEndereco.value = c.endereco || '';
+        els.mfCep.value = c.cep || '';
+        els.mfHorario.value = c.horario || '';
+        els.mfMotivo.value = preset.motivo || '';
+      } else {
+        els.mfEmpresa.value = 'PTA';
+        els.mfUf.value = 'SP';
+        els.mfTipo.value = 'Rede Fácil';
+      }
+
+      els.manualFormBox.classList.add('show');
+      if (kind === 'travada' && !preset?.id) {
+        els.manualSearchInput.focus();
+      } else {
+        els.mfCidade.focus();
+      }
     }
 
     function renderBackups(backups) {
@@ -640,6 +961,128 @@ function renderPanelHtml() {
       els.btnEncerrar.disabled = true;
     });
 
+    els.btnOpenLockForm.addEventListener('click', () => openManualForm('travada'));
+    els.btnOpenAddForm.addEventListener('click', () => openManualForm('adicionada'));
+    els.btnCloseManualForm.addEventListener('click', () => els.manualFormBox.classList.remove('show'));
+
+    els.mfEmpresa.addEventListener('change', () => {
+      if (!els.mfUf.value.trim() || els.mfUf.value === 'SP' || els.mfUf.value === 'RS') {
+        els.mfUf.value = els.mfEmpresa.value === 'RGE' ? 'RS' : 'SP';
+      }
+    });
+
+    let manualSearchTimer = null;
+    els.manualSearchInput.addEventListener('input', () => {
+      clearTimeout(manualSearchTimer);
+      const q = els.manualSearchInput.value.trim();
+      if (q.length < 2) {
+        els.manualSearchResults.innerHTML = '';
+        return;
+      }
+      manualSearchTimer = setTimeout(async () => {
+        try {
+          const data = await api('/api/agencias?q=' + encodeURIComponent(q));
+          const list = data.results || [];
+          if (!list.length) {
+            els.manualSearchResults.innerHTML = '<div class="muted" style="font-size:0.84rem;">Nenhuma agência encontrada na base atual. Se for uma agência nova, use o botão "➕ Adicionar agência nova".</div>';
+            return;
+          }
+          els.manualSearchResults.innerHTML = list.map((a, idx) =>
+            '<button type="button" class="manual-pick-btn" data-pick-idx="' + idx + '">' +
+              '<strong>[' + escapeHtml(a.empresa) + '] ' + escapeHtml(a.titulo) + '</strong>' +
+              (a.unidade ? ' — ' + escapeHtml(a.unidade) : '') +
+              '<div class="muted" style="font-size:0.80rem;">' + escapeHtml(a.endereco) + ' • ' + escapeHtml(a.horario) + '</div>' +
+            '</button>'
+          ).join('');
+          els.manualSearchResults._items = list;
+        } catch (err) {
+          setBanner('error', 'Erro ao pesquisar agências: ' + err.message);
+        }
+      }, 180);
+    });
+
+    els.manualSearchResults.addEventListener('click', event => {
+      const btn = event.target.closest('button[data-pick-idx]');
+      if (!btn) return;
+      const item = (els.manualSearchResults._items || [])[Number(btn.getAttribute('data-pick-idx'))];
+      if (!item) return;
+      els.mfEmpresa.value = item.empresa || 'PTA';
+      els.mfCidade.value = item.cidade || '';
+      els.mfUf.value = item.uf || (item.empresa === 'RGE' ? 'RS' : 'SP');
+      els.mfTipo.value = item.tipo || 'Rede Fácil';
+      els.mfUnidade.value = item.unidade || '';
+      els.mfBairro.value = item.bairro || '';
+      els.mfEndereco.value = item.endereco || '';
+      els.mfCep.value = item.cep || '';
+      els.mfHorario.value = item.horario || '';
+      els.mfBairroAlvo.value = item.bairro || '';
+      els.mfUnidadeAlvo.value = item.unidade || '';
+      els.manualSearchResults.innerHTML = '<div style="color:#86efac;font-size:0.84rem;">✅ Agência carregada abaixo! Altere o que mudou e clique em Salvar.</div>';
+      els.mfEndereco.focus();
+    });
+
+    els.manualForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      els.btnSaveManual.disabled = true;
+      try {
+        const payload = {
+          kind: els.mfKind.value,
+          id: els.mfId.value.trim(),
+          empresa: els.mfEmpresa.value,
+          cidade: els.mfCidade.value.trim(),
+          uf: els.mfUf.value.trim().toUpperCase(),
+          tipo: els.mfTipo.value.trim(),
+          unidade: els.mfUnidade.value.trim(),
+          bairro: els.mfBairro.value.trim(),
+          endereco: els.mfEndereco.value.trim(),
+          cep: els.mfCep.value.trim(),
+          horario: els.mfHorario.value.trim(),
+          motivo: els.mfMotivo.value.trim(),
+          bairroAlvo: els.mfBairroAlvo.value.trim(),
+          unidadeAlvo: els.mfUnidadeAlvo.value.trim()
+        };
+        const data = await api('/api/correcoes/salvar', {
+          method: 'POST',
+          body: JSON.stringify(payload)
+        });
+        renderStatus(data.status);
+        els.manualFormBox.classList.remove('show');
+        setBanner('success', '🔒 Regra salva em ATUALIZADOR/correcoes-manuais.json e aplicada nos sites! (Lembre de enviar ao GitHub com Enviar-para-GitHub.bat quando quiser publicar.)');
+      } catch (err) {
+        setBanner('error', 'Erro ao salvar correção manual: ' + err.message);
+      } finally {
+        els.btnSaveManual.disabled = false;
+      }
+    });
+
+    els.manualList.addEventListener('click', async event => {
+      const editBtn = event.target.closest('button[data-edit-manual]');
+      if (editBtn) {
+        const [kind, id] = editBtn.getAttribute('data-edit-manual').split(':');
+        const list = kind === 'travada' ? (currentOverrides.travadas || []) : (currentOverrides.adicionadas || []);
+        const found = list.find(x => x.id === id);
+        if (found) openManualForm(kind, found);
+        return;
+      }
+      const delBtn = event.target.closest('button[data-del-manual]');
+      if (!delBtn) return;
+      const [kind, id] = delBtn.getAttribute('data-del-manual').split(':');
+      const msg = kind === 'travada'
+        ? 'Destravar esta agência? Na próxima atualização ela voltará a receber o endereço oficial da CPFL/RGE.'
+        : 'Remover esta agência adicionada manualmente da lista de regras?';
+      if (!confirm(msg)) return;
+      try {
+        const data = await api('/api/correcoes/remover', {
+          method: 'POST',
+          body: JSON.stringify({ kind, id })
+        });
+        renderStatus(data.status);
+        setBanner('info', '🔓 Regra removida de ATUALIZADOR/correcoes-manuais.json. Clique em Capturar & Aplicar se quiser recarregar o endereço oficial agora.');
+      } catch (err) {
+        setBanner('error', 'Erro ao remover regra: ' + err.message);
+      }
+    });
+
     loadStatus();
   </script>
 </body>
@@ -675,6 +1118,7 @@ function startServer(options = {}) {
       },
       targets,
       backups: listBackups(targetPaths),
+      manualOverrides: loadManualOverrides(),
       hasCapture: Boolean(latestCapture)
     };
   }
@@ -755,6 +1199,101 @@ function startServer(options = {}) {
 
       if (req.method === 'GET' && url.pathname === '/api/status') {
         return sendJson(res, 200, buildStatusPayload());
+      }
+
+      if (req.method === 'GET' && url.pathname === '/api/agencias') {
+        const q = AgenciasData.normalize(url.searchParams.get('q') || '').trim();
+        const { primary } = readTargetsInfo(targetPaths);
+        const results = q
+          ? primary.records
+              .filter(r => AgenciasData.normalize(`${r.empresa} ${r.cidade} ${r.bairro} ${r.unidade} ${r.endereco}`).includes(q))
+              .slice(0, 12)
+          : [];
+        return sendJson(res, 200, { results });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/correcoes/salvar') {
+        activeOperations += 1;
+        cancelAutoShutdown();
+        try {
+          const body = await readJsonBody(req);
+          const kind = body.kind === 'adicionada' ? 'adicionada' : 'travada';
+          const overrides = loadManualOverrides();
+          const id = (body.id && String(body.id).trim()) || `${kind === 'travada' ? 'lock' : 'add'}-${Date.now()}`;
+
+          if (kind === 'travada') {
+            const entry = {
+              id,
+              empresa: body.empresa,
+              cidade: body.cidade,
+              bairroAlvo: body.bairroAlvo || body.bairro || '',
+              unidadeAlvo: body.unidadeAlvo || '',
+              motivo: body.motivo || '',
+              campos: {
+                tipo: body.tipo,
+                unidade: body.unidade,
+                endereco: body.endereco,
+                bairro: body.bairro,
+                uf: body.uf,
+                cep: body.cep,
+                horario: body.horario
+              }
+            };
+            const idx = overrides.travadas.findIndex(x => x.id === id);
+            if (idx >= 0) overrides.travadas[idx] = entry;
+            else overrides.travadas.push(entry);
+          } else {
+            const entry = {
+              id,
+              empresa: body.empresa,
+              cidade: body.cidade,
+              tipo: body.tipo,
+              unidade: body.unidade,
+              endereco: body.endereco,
+              bairro: body.bairro,
+              uf: body.uf,
+              cep: body.cep,
+              horario: body.horario,
+              motivo: body.motivo || ''
+            };
+            const idx = overrides.adicionadas.findIndex(x => x.id === id);
+            if (idx >= 0) overrides.adicionadas[idx] = entry;
+            else overrides.adicionadas.push(entry);
+          }
+
+          const saved = saveManualOverrides(overrides);
+          const applied = applyManualOverridesToTargets(targetPaths, saved);
+          return sendJson(res, 200, {
+            saved,
+            applied,
+            status: buildStatusPayload()
+          });
+        } finally {
+          activeOperations -= 1;
+          if (sseClients.size === 0 && !shuttingDown) scheduleAutoShutdown();
+        }
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/correcoes/remover') {
+        activeOperations += 1;
+        cancelAutoShutdown();
+        try {
+          const body = await readJsonBody(req);
+          const overrides = loadManualOverrides();
+          if (body.kind === 'travada') {
+            overrides.travadas = overrides.travadas.filter(x => x.id !== body.id);
+          } else {
+            overrides.adicionadas = overrides.adicionadas.filter(x => x.id !== body.id);
+          }
+          const saved = saveManualOverrides(overrides);
+          return sendJson(res, 200, {
+            saved,
+            status: buildStatusPayload()
+          });
+        } finally {
+          activeOperations -= 1;
+          if (sseClients.size === 0 && !shuttingDown) scheduleAutoShutdown();
+        }
       }
 
       if (req.method === 'POST' && url.pathname === '/api/capturar') {
