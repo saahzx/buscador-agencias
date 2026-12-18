@@ -40,18 +40,178 @@
         }
       }
 
-      // Desativa o clique com botão direito fora de campos editáveis (pesquisa/chat)
+      let menuEl = null;
+      let activeField = null;
+      let activeSelection = { start: 0, end: 0 };
+
+      function closeMenu() {
+        if (menuEl) menuEl.classList.remove('show');
+      }
+
+      function dispatchInput(el) {
+        try {
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        } catch {}
+      }
+
+      async function runContextAction(action) {
+        const el = activeField;
+        closeMenu();
+        if (!el) return;
+
+        el.focus();
+        const isTextInput = typeof el.value === 'string' && typeof el.selectionStart === 'number';
+        if (isTextInput) {
+          try { el.setSelectionRange(activeSelection.start, activeSelection.end); } catch {}
+        }
+
+        if (action === 'select-all') {
+          if (typeof el.select === 'function') el.select();
+          return;
+        }
+
+        if (action === 'clear') {
+          if (isTextInput) {
+            el.value = '';
+            dispatchInput(el);
+          }
+          return;
+        }
+
+        if (action === 'copy' || action === 'cut') {
+          if (!isTextInput) return;
+          const start = el.selectionStart ?? 0;
+          const end = el.selectionEnd ?? 0;
+          if (end <= start) return;
+          const selected = el.value.slice(start, end);
+          let copied = false;
+          try {
+            await navigator.clipboard.writeText(selected);
+            copied = true;
+          } catch {
+            try { copied = document.execCommand('copy'); } catch {}
+          }
+          if (action === 'cut') {
+            el.setRangeText('', start, end, 'start');
+            dispatchInput(el);
+            notifyBlocked('Texto recortado.');
+          } else if (copied) {
+            notifyBlocked('Texto copiado.');
+          }
+          return;
+        }
+
+        if (action === 'paste') {
+          if (!isTextInput) return;
+          const start = el.selectionStart ?? el.value.length;
+          const end = el.selectionEnd ?? el.value.length;
+          let pastedText = null;
+          try {
+            pastedText = await navigator.clipboard.readText();
+          } catch {}
+          if (typeof pastedText === 'string') {
+            el.setRangeText(pastedText, start, end, 'end');
+            dispatchInput(el);
+            return;
+          }
+          let ok = false;
+          try { ok = document.execCommand('paste'); } catch {}
+          if (!ok) {
+            notifyBlocked('Use Ctrl+V para colar neste navegador.');
+          }
+        }
+      }
+
+      function getOrCreateMenu() {
+        if (menuEl && menuEl.isConnected) return menuEl;
+        menuEl = document.createElement('div');
+        menuEl.className = 'kit-ctx-menu';
+        menuEl.setAttribute('role', 'menu');
+        menuEl.innerHTML = `
+          <button type="button" class="kit-ctx-item" data-action="cut" role="menuitem">
+            <span class="kit-ctx-left">✂️ Recortar</span><span class="kit-ctx-key">Ctrl+X</span>
+          </button>
+          <button type="button" class="kit-ctx-item" data-action="copy" role="menuitem">
+            <span class="kit-ctx-left">📋 Copiar</span><span class="kit-ctx-key">Ctrl+C</span>
+          </button>
+          <button type="button" class="kit-ctx-item" data-action="paste" role="menuitem">
+            <span class="kit-ctx-left">📥 Colar</span><span class="kit-ctx-key">Ctrl+V</span>
+          </button>
+          <div class="kit-ctx-sep" role="separator"></div>
+          <button type="button" class="kit-ctx-item" data-action="select-all" role="menuitem">
+            <span class="kit-ctx-left">☑️ Selecionar tudo</span><span class="kit-ctx-key">Ctrl+A</span>
+          </button>
+          <button type="button" class="kit-ctx-item danger" data-action="clear" role="menuitem">
+            <span class="kit-ctx-left">🧹 Limpar campo</span><span class="kit-ctx-key"></span>
+          </button>
+        `;
+        menuEl.addEventListener('mousedown', e => e.preventDefault());
+        menuEl.addEventListener('click', e => {
+          const btn = e.target.closest('.kit-ctx-item');
+          if (!btn || btn.disabled) return;
+          runContextAction(btn.dataset.action);
+        });
+        document.body.append(menuEl);
+        return menuEl;
+      }
+
+      function openFieldMenu(field, clientX, clientY) {
+        closeMenu();
+        activeField = field;
+        const isTextInput = typeof field.value === 'string' && typeof field.selectionStart === 'number';
+        const start = isTextInput ? (field.selectionStart ?? 0) : 0;
+        const end = isTextInput ? (field.selectionEnd ?? 0) : 0;
+        activeSelection = { start, end };
+
+        const hasSelection = end > start;
+        const hasValue = isTextInput && field.value.length > 0;
+        const menu = getOrCreateMenu();
+
+        const cutBtn = menu.querySelector('[data-action="cut"]');
+        const copyBtn = menu.querySelector('[data-action="copy"]');
+        const selBtn = menu.querySelector('[data-action="select-all"]');
+        const clearBtn = menu.querySelector('[data-action="clear"]');
+        if (cutBtn) cutBtn.disabled = !hasSelection;
+        if (copyBtn) copyBtn.disabled = !hasSelection;
+        if (selBtn) selBtn.disabled = !hasValue;
+        if (clearBtn) clearBtn.disabled = !hasValue;
+
+        menu.classList.add('show');
+        const rect = menu.getBoundingClientRect();
+        const x = Math.min(Math.max(6, clientX), Math.max(6, window.innerWidth - rect.width - 6));
+        const y = Math.min(Math.max(6, clientY), Math.max(6, window.innerHeight - rect.height - 6));
+        menu.style.left = `${x}px`;
+        menu.style.top = `${y}px`;
+      }
+
       document.addEventListener('contextmenu', event => {
         const target = event.target;
-        const isEditable = target instanceof Element && Boolean(target.closest('input, textarea, [contenteditable="true"]'));
-        if (isEditable) return;
+        const field = target instanceof Element
+          ? target.closest('input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="time"]), textarea')
+          : null;
         event.preventDefault();
-        notifyBlocked('Clique com botão direito desativado.');
+        if (field && !field.disabled && !field.readOnly) {
+          openFieldMenu(field, event.clientX, event.clientY);
+        } else {
+          closeMenu();
+          notifyBlocked('Clique com botão direito desativado.');
+        }
       }, { capture: true });
+
+      document.addEventListener('pointerdown', event => {
+        if (menuEl && menuEl.classList.contains('show') && !menuEl.contains(event.target)) {
+          closeMenu();
+        }
+      }, { capture: true });
+
+      document.addEventListener('scroll', closeMenu, { capture: true, passive: true });
 
       // Bloqueia atalhos comuns de inspeção e exibição de código-fonte
       document.addEventListener('keydown', event => {
         const key = String(event.key || '').toLowerCase();
+        if (key === 'escape') closeMenu();
+
         const isF12 = event.key === 'F12' || event.keyCode === 123;
         const isCtrlU = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && key === 'u';
         const isCtrlS = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && key === 's';

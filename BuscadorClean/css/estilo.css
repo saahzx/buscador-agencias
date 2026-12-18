@@ -1244,3 +1244,100 @@ mark.search-highlight {
     transition-duration: .01ms !important;
   }
 }
+
+/* Menu de contexto próprio para campos de texto (somente ações úteis do atendente) */
+.kit-ctx-menu {
+  position: fixed;
+  z-index: 2147483000;
+  min-width: 178px;
+  padding: 5px;
+  border-radius: 12px;
+  border: 1px solid var(--user-color-border, rgba(125, 211, 252, .32));
+  background: rgba(11, 19, 34, .97);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 16px 38px rgba(0, 0, 0, .58);
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  user-select: none;
+}
+
+.kit-ctx-menu.show {
+  display: flex;
+}
+
+.kit-ctx-item {
+  border: none;
+  background: transparent;
+  color: #e2e8f0;
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-size: .80rem;
+  font-weight: 600;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  text-align: left;
+  width: 100%;
+  transition: background-color .12s ease, color .12s ease;
+}
+
+.kit-ctx-item:hover:not(:disabled) {
+  background: var(--user-color-soft, rgba(125, 211, 252, .18));
+  color: #ffffff;
+}
+
+.kit-ctx-item:disabled {
+  opacity: .38;
+  cursor: default;
+}
+
+.kit-ctx-item.danger:hover:not(:disabled) {
+  background: rgba(239, 68, 68, .18);
+  color: #fecaca;
+}
+
+.kit-ctx-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kit-ctx-key {
+  font-size: .68rem;
+  color: #94a3b8;
+  font-family: Consolas, "Cascadia Code", monospace;
+}
+
+.kit-ctx-sep {
+  height: 1px;
+  margin: 3px 6px;
+  background: rgba(148, 163, 184, .18);
+}
+
+html.light-mode .kit-ctx-menu {
+  background: rgba(255, 255, 255, .98);
+  border-color: rgba(15, 23, 42, .15);
+  box-shadow: 0 14px 32px rgba(15, 23, 42, .18);
+}
+
+html.light-mode .kit-ctx-item {
+  color: #0f172a;
+}
+
+html.light-mode .kit-ctx-item:hover:not(:disabled) {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+html.light-mode .kit-ctx-item.danger:hover:not(:disabled) {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+html.light-mode .kit-ctx-key {
+  color: #64748b;
+}
