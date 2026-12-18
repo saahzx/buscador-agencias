@@ -1,9 +1,12 @@
 <!doctype html>
 <html lang="pt-BR">
 <head>
+  <!-- © Samuel da Silva — Todos os direitos reservados. Uso interno restrito; cópia, raspagem e redistribuição proibidas. -->
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="robots" content="noindex, nofollow, noarchive, noai, noimageai">
+  <meta name="tdm-reservation" content="1">
+  <meta name="copyright" content="© Samuel da Silva — Todos os direitos reservados">
   <meta name="description" content="Sistema interno de consulta de agências CPFL e RGE.">
   <meta name="color-scheme" content="dark light">
   <meta name="referrer" content="strict-origin-when-cross-origin">
@@ -51,11 +54,12 @@
         const key = String(event.key || '').toLowerCase();
         const isF12 = event.key === 'F12' || event.keyCode === 123;
         const isCtrlU = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && key === 'u';
+        const isCtrlS = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && key === 's';
         const isDevToolsShortcut =
           (event.ctrlKey && event.shiftKey && !event.altKey && ['i', 'j', 'c'].includes(key)) ||
           (event.metaKey && event.altKey && ['i', 'j', 'c'].includes(key));
 
-        if (isF12 || isCtrlU || isDevToolsShortcut) {
+        if (isF12 || isCtrlU || isCtrlS || isDevToolsShortcut) {
           event.preventDefault();
           event.stopPropagation();
           notifyBlocked('Atalho de inspeção desativado.');

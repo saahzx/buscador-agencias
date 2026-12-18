@@ -7,4 +7,5 @@
   for = "/*"
   [headers.values]
     Referrer-Policy = "strict-origin-when-cross-origin"
-    X-Robots-Tag = "noindex, nofollow, noarchive"
+    X-Robots-Tag = "noindex, nofollow, noarchive, noai, noimageai"
+    TDM-Reservation = "1"
